@@ -76,6 +76,9 @@ windows-capture = { path = "third_party/windows-capture" }
 wasapi = "0.27"
 mp4 = "0.14"
 
+[patch.crates-io]
+egui-winit = { path = "third_party/egui-winit" }
+
 [package.metadata.deb]
 maintainer = "Ersin Can Karaca <canersinkaraca@gmail.com>"
 copyright = "2026, Ersin Can Karaca"

@@ -98,7 +98,8 @@ pub fn handle_hotkey_binding(binding: &mut Option<HotkeyEvent>, config: &mut Con
                         if modifiers.shift {
                             mod_bits |= 1 << 2;
                         }
-                        // `command` is Ctrl outside macOS, so only the real Cmd key counts as Super.
+                        // `command` is Ctrl outside macOS. Our egui-winit patch feeds the
+                        // native Cmd/Super/Win key through `mac_cmd` on every platform.
                         if modifiers.mac_cmd {
                             mod_bits |= 1 << 3;
                         }
