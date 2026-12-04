@@ -7,13 +7,15 @@
 #[cfg(target_os = "linux")]
 mod gamepad;
 #[cfg(target_os = "linux")]
-mod portal;
+mod keyboard;
 #[cfg(target_os = "linux")]
-mod x11;
+mod portal;
 #[cfg(windows)]
 mod windows;
 #[cfg(not(windows))]
 pub mod windows;
+#[cfg(target_os = "linux")]
+mod x11;
 
 pub use windows::last_hotkey_error;
 
@@ -68,6 +70,8 @@ pub struct HotkeyManager {
     win: windows::WindowsHotkeys,
     #[cfg(target_os = "linux")]
     gamepads: gamepad::Gamepads,
+    #[cfg(target_os = "linux")]
+    keyboards: keyboard::KeyboardHotkeys,
     #[allow(dead_code)]
     merged_tx: Sender<HotkeyEvent>,
     /// The last portal trigger set, so we only rebind (and re-prompt) when it changes.
@@ -100,6 +104,8 @@ impl HotkeyManager {
             win: windows::WindowsHotkeys::new(merged_tx.clone()),
             #[cfg(target_os = "linux")]
             gamepads: gamepad::Gamepads::new(merged_tx.clone()),
+            #[cfg(target_os = "linux")]
+            keyboards: keyboard::KeyboardHotkeys::new(merged_tx.clone()),
             merged_tx,
             #[cfg(target_os = "linux")]
             portal_triggers: Mutex::new(None),
@@ -109,7 +115,9 @@ impl HotkeyManager {
     pub fn register_from_config(&self, cfg: &Config) {
         #[cfg(target_os = "linux")]
         {
-            self.gamepads.configure(cfg.gamepad_hotkey, &cfg.gamepad_buttons);
+            self.gamepads
+                .configure(cfg.gamepad_hotkey, &cfg.gamepad_buttons);
+            self.keyboards.configure(cfg);
             let backend = cfg.hotkey_backend.as_str();
             let use_portal = backend != "x11" && std::env::var_os("WAYLAND_DISPLAY").is_some();
             let use_x11 = backend != "portal" || !use_portal;
@@ -126,12 +134,25 @@ impl HotkeyManager {
                     .into_iter()
                     .map(|(event, code, mods)| {
                         let (id, description) = event.portal_info();
-                        portal::PortalShortcut { id, description, trigger: portal::trigger_string(code, mods), event }
+                        portal::PortalShortcut {
+                            id,
+                            description,
+                            trigger: portal::trigger_string(code, mods),
+                            event,
+                        }
                     })
                     .collect();
                 let changed = {
-                    let mut last = self.portal_triggers.lock().unwrap_or_else(|e| e.into_inner());
-                    let new = Some(shortcuts.iter().map(|s| format!("{}={}", s.id, s.trigger)).collect());
+                    let mut last = self
+                        .portal_triggers
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    let new = Some(
+                        shortcuts
+                            .iter()
+                            .map(|s| format!("{}={}", s.id, s.trigger))
+                            .collect(),
+                    );
                     let changed = *last != new;
                     *last = new;
                     changed
