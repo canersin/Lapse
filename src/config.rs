@@ -110,6 +110,9 @@ pub struct Config {
     pub cleanup_old_days: u32,
     /// "auto" uses the Wayland GlobalShortcuts portal when available plus X11 grabs.
     pub hotkey_backend: String,
+    /// Linux Wayland: also catch shortcuts by reading the keyboards in /dev/input, for
+    /// desktops whose shortcut portal never fires them (Hyprland, other wlroots).
+    pub keyboard_hotkeys: bool,
     /// Share: fall back to third-party SSH tunnels when Cloudflare doesn't work.
     pub share_allow_ssh_fallback: bool,
     /// UI language: "en" or "tr".
@@ -117,9 +120,9 @@ pub struct Config {
     pub first_run_done: bool,
     /// Clear the replay buffer after every save. Off: back-to-back clips may overlap.
     pub restart_replay_on_save: bool,
-    /// Play the shutter sound / show a desktop notification when a clip is saved.
+    /// Play the save sound / show a desktop notification when a clip is saved.
     pub save_sound: bool,
-    /// Sound file played instead of the built-in shutter; empty = shutter.
+    /// Sound file played instead of the built-in sound; empty = built-in.
     pub save_sound_path: String,
     pub save_notification: bool,
     /// "desktop": the replay buffer always runs. "game": it only runs while a game is open.
@@ -152,6 +155,8 @@ pub struct Config {
     pub sidebar_width: f32,
     /// Sidebar shrunk to icons only.
     pub sidebar_collapsed: bool,
+    /// Settings shows every tab; false shows the short Basic page.
+    pub advanced_settings: bool,
     /// Save a replay with your voice.
     pub voice_trigger_enabled: bool,
     /// Sensitivity for voice trigger detection (0.7 to 1.3).
@@ -452,6 +457,7 @@ impl Default for Config {
             cleanup_old_enabled: false,
             cleanup_old_days: 30,
             hotkey_backend: "auto".into(),
+            keyboard_hotkeys: false,
             share_allow_ssh_fallback: false,
             language: default_language(),
             first_run_done: false,
@@ -477,6 +483,7 @@ impl Default for Config {
             check_updates: true,
             sidebar_width: 260.0,
             sidebar_collapsed: false,
+            advanced_settings: false,
             voice_trigger_enabled: false,
             voice_sensitivity: 1.0,
             voice_beep: true,

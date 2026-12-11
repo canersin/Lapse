@@ -85,13 +85,19 @@ pub fn draw_vector_icon(painter: &Painter, center: Pos2, size: f32, kind: IconKi
             painter.line_segment([Pos2::new(c2.x + r * 0.25, c2.y + r * 0.2), Pos2::new(center.x + r * 0.85, center.y + r * 0.65)], stroke);
         }
         IconKind::Gear => {
-            painter.circle_stroke(center, r * 0.42, stroke);
-            for i in 0..8 {
-                let angle = (i as f32) * std::f32::consts::PI * 0.25;
-                let p1 = Pos2::new(center.x + angle.cos() * r * 0.55, center.y + angle.sin() * r * 0.55);
-                let p2 = Pos2::new(center.x + angle.cos() * r * 0.92, center.y + angle.sin() * r * 0.92);
-                painter.line_segment([p1, p2], stroke);
+            // A cog: one outline with eight square teeth, and the axle hole.
+            const TEETH: usize = 8;
+            let step = std::f32::consts::TAU / TEETH as f32;
+            let mut outline = Vec::with_capacity(TEETH * 4);
+            for i in 0..TEETH {
+                let mid = i as f32 * step;
+                for (offset, radius) in [(-0.3, 0.66), (-0.17, 0.95), (0.17, 0.95), (0.3, 0.66)] {
+                    let angle = mid + offset * step;
+                    outline.push(Pos2::new(center.x + angle.cos() * r * radius, center.y + angle.sin() * r * radius));
+                }
             }
+            painter.add(egui::Shape::closed_line(outline, stroke));
+            painter.circle_stroke(center, r * 0.28, stroke);
         }
         IconKind::Info => {
             painter.circle_stroke(center, r * 0.88, stroke);

@@ -14,6 +14,7 @@ mod daemon;
 mod denoise;
 mod discord;
 mod discord_rpc;
+mod easter;
 mod export;
 mod favorites;
 #[cfg(target_os = "linux")]
@@ -42,6 +43,22 @@ mod utils;
 mod voice;
 
 fn main() -> anyhow::Result<()> {
+    // Started from a bare environment (some launchers, cron, `env -i`), Lapse would not
+    // find the running daemon's socket and start a second one, and could not run pactl.
+    // Fill in the session defaults before any thread starts.
+    #[cfg(unix)]
+    {
+        if std::env::var_os("XDG_RUNTIME_DIR").map_or(true, |d| d.is_empty()) {
+            let dir = format!("/run/user/{}", unsafe { libc::getuid() });
+            if std::path::Path::new(&dir).is_dir() {
+                std::env::set_var("XDG_RUNTIME_DIR", dir);
+            }
+        }
+        if std::env::var_os("PATH").map_or(true, |p| p.is_empty()) {
+            std::env::set_var("PATH", "/usr/local/bin:/usr/bin:/bin");
+        }
+    }
+
     #[cfg(windows)]
     unsafe {
         use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE, GENERIC_READ, GENERIC_WRITE};

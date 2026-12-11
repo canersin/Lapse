@@ -1614,19 +1614,6 @@
   {
     "type": "archive",
     "archive-type": "tar-gzip",
-    "url": "https://static.crates.io/crates/egui-winit/egui-winit-0.26.2.crate",
-    "sha256": "aa4d44f8d89f70d4480545eb2346b76ea88c3022e9f4706cebc799dbe8b004a2",
-    "dest": "cargo/vendor/egui-winit-0.26.2"
-  },
-  {
-    "type": "inline",
-    "contents": "{\"package\": \"aa4d44f8d89f70d4480545eb2346b76ea88c3022e9f4706cebc799dbe8b004a2\", \"files\": {}}",
-    "dest": "cargo/vendor/egui-winit-0.26.2",
-    "dest-filename": ".cargo-checksum.json"
-  },
-  {
-    "type": "archive",
-    "archive-type": "tar-gzip",
     "url": "https://static.crates.io/crates/egui_extras/egui_extras-0.26.2.crate",
     "sha256": "3f4a6962241a76da5be5e64e41b851ee1c95fda11f76635522a3c82b119b5475",
     "dest": "cargo/vendor/egui_extras-0.26.2"

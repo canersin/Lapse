@@ -1,4 +1,5 @@
 use anyhow::Result;
+use chrono::Timelike;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -2084,7 +2085,8 @@ pub fn handle_save_replay_task(shared: Arc<SharedCaptureState>, req: SaveRequest
     );
     let _ = std::io::stderr().flush();
 
-    let timestamp = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S");
+    let now = chrono::Local::now();
+    let timestamp = now.format("%Y-%m-%d_%H-%M-%S");
     let base_filename = match &req.game {
         Some(game) => crate::clip_index::game_file_name(game, &format!("{}.mp4", timestamp)),
         None => format!("Replay_{}.mp4", timestamp),
@@ -2153,16 +2155,21 @@ pub fn handle_save_replay_task(shared: Arc<SharedCaptureState>, req: SaveRequest
         None => final_name,
     };
 
+    let duration = crate::clip_index::probe_duration(&final_path);
     if shared.notify.load(Ordering::Relaxed) {
+        let mut body = format!("Saved to {}", shown);
+        if let Some(note) = crate::easter::clip_note(req.label.as_deref(), now.hour(), now.minute(), duration) {
+            body.push('\n');
+            body.push_str(note);
+        }
         crate::utils::send_clip_notification(
             "Lapse - Replay Saved",
-            &format!("Saved to {}", shown),
+            &body,
             final_path.clone(),
         );
     }
 
     if let Ok(marks) = shared.markers.lock() {
-        let duration = crate::clip_index::probe_duration(&final_path);
         let offsets = crate::markers::offsets_in_clip(&marks, saved_at, duration);
         crate::markers::save(&shared.base_save_path, &final_path, &offsets);
     }

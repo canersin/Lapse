@@ -481,7 +481,9 @@ impl MpvRenderState {
     fn render_inner(&mut self, info: egui::PaintCallbackInfo, gl: &glow::Context, ctx: &egui::Context, prev_draw_fbo: i32) {
         drain_gl_cleanup(gl);
 
-        if self.failed.load(Ordering::Acquire) {
+        // A paint callback queued before the player was dropped can still run; the core
+        // is gone (or about to be), so building a render context on it would abort mpv.
+        if self.mpv_handle.is_null() || self.failed.load(Ordering::Acquire) {
             return;
         }
 
@@ -1227,7 +1229,7 @@ impl Drop for MpvPlayer {
         let cleanup = GlCleanup {
             ffi: Arc::clone(&self.ffi),
             render_context: guard.render_context.take(),
-            mpv_handle: self.handle,
+            mpv_handle: std::mem::replace(&mut guard.mpv_handle, std::ptr::null_mut()),
             ctx_ptr: guard.ctx_ptr.take(),
             fbo: guard.fbo.take(),
             texture: guard.texture.take(),

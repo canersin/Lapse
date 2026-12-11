@@ -45,10 +45,17 @@ pub fn has_notification_server() -> bool {
     false
 }
 
+/// Lapse's own icon name (the Flatpak installs it under its app ID).
+pub fn app_icon() -> String {
+    std::env::var("FLATPAK_ID").unwrap_or_else(|_| "lapse".into())
+}
+
 /// Shows a notification and returns its id.
 #[cfg(target_os = "linux")]
 fn notify(proxy: &zbus::blocking::Proxy<'_>, summary: &str, body: &str, icon: &str, actions: &[&str], timeout_ms: i32) -> Option<u32> {
-    let hints: std::collections::HashMap<&str, zbus::zvariant::Value> = std::collections::HashMap::new();
+    // Ties it to Lapse's .desktop file, so the desktop shows Lapse's name and icon.
+    let mut hints: std::collections::HashMap<&str, zbus::zvariant::Value> = std::collections::HashMap::new();
+    hints.insert("desktop-entry", app_icon().into());
     proxy
         .call("Notify", &("Lapse", 0u32, icon, summary, body, actions, hints, timeout_ms))
         .ok()
@@ -67,7 +74,14 @@ pub fn send_notification(summary: &str, body: &str, icon: &str) {
     });
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+pub fn send_notification(summary: &str, body: &str, _icon: &str) {
+    if !crate::tray::show_notification(summary, body, None) {
+        eprintln!("[notification] {summary}: {body}");
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 pub fn send_notification(summary: &str, body: &str, _icon: &str) {
     eprintln!("[notification] {summary}: {body}");
 }
@@ -109,7 +123,7 @@ pub fn send_clip_notification(summary: &str, body: &str, clip: std::path::PathBu
             &proxy,
             &s,
             &b,
-            "media-record",
+            &app_icon(),
             &["keep15", "Keep last 15 s", "keep30", "Keep last 30 s", "open", "Open", "trim", "Trim"],
             6000,
         ) else {
@@ -154,7 +168,14 @@ pub fn send_clip_notification(summary: &str, body: &str, clip: std::path::PathBu
     });
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+pub fn send_clip_notification(summary: &str, body: &str, clip: std::path::PathBuf) {
+    if !crate::tray::show_notification(summary, body, Some(clip)) {
+        eprintln!("[notification] {summary}: {body}");
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 pub fn send_clip_notification(summary: &str, body: &str, _clip: std::path::PathBuf) {
     eprintln!("[notification] {summary}: {body}");
 }
@@ -332,12 +353,25 @@ pub fn free_space_bytes(path: &std::path::Path) -> Option<u64> {
     (res != 0).then_some(free_bytes)
 }
 
+/// The Lapse program to start other Lapse processes with. After an update replaced the
+/// file, Linux reports the running one as `/path/lapse (deleted)`: start the new file at
+/// the same path instead.
+pub fn own_exe() -> std::io::Result<std::path::PathBuf> {
+    let exe = std::env::current_exe()?;
+    Ok(replaced_exe(&exe).unwrap_or(exe))
+}
+
+fn replaced_exe(exe: &std::path::Path) -> Option<std::path::PathBuf> {
+    let path = std::path::PathBuf::from(exe.to_str()?.strip_suffix(" (deleted)")?);
+    path.exists().then_some(path)
+}
+
 /// Starts `lapse --daemon` in its own session, so closing the terminal or the window
 /// that launched it (SIGHUP) never stops the recorder.
 #[cfg(unix)]
 pub fn spawn_daemon() -> std::io::Result<std::process::Child> {
     use std::os::unix::process::CommandExt;
-    let mut cmd = std::process::Command::new(std::env::current_exe()?);
+    let mut cmd = std::process::Command::new(own_exe()?);
     cmd.arg("--daemon")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -367,6 +401,19 @@ pub fn spawn_daemon() -> std::io::Result<std::process::Child> {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use std::collections::HashMap;
+
+    #[test]
+    fn an_updated_program_is_started_from_its_new_file() {
+        let dir = std::env::temp_dir().join(format!("lapse-exe-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("lapse");
+        std::fs::write(&file, b"").unwrap();
+        let deleted = std::path::PathBuf::from(format!("{} (deleted)", file.display()));
+        assert_eq!(super::replaced_exe(&deleted), Some(file.clone()));
+        assert_eq!(super::replaced_exe(&file), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(super::replaced_exe(&deleted), None);
+    }
     use std::sync::mpsc::{channel, Sender};
     use std::sync::Mutex;
 

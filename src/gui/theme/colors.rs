@@ -26,6 +26,7 @@ pub enum MonetPaletteKind {
     Everforest,
     Kanagawa,
     Ayu,
+    Retro,
 }
 
 #[allow(dead_code)]
@@ -58,6 +59,9 @@ impl MonetPaletteKind {
     ];
 
     pub fn from_config_name(name: &str) -> Self {
+        if name.eq_ignore_ascii_case("Retro") {
+            return Self::Retro;
+        }
         Self::ALL
             .iter()
             .copied()
@@ -91,6 +95,7 @@ impl MonetPaletteKind {
             Self::Everforest => "Everforest",
             Self::Kanagawa => "Kanagawa Wave",
             Self::Ayu => "Ayu Mirage",
+            Self::Retro => "Retro Terminal",
         }
     }
 
@@ -120,6 +125,7 @@ impl MonetPaletteKind {
             Self::Everforest => Color32::from_rgb(167, 192, 128),
             Self::Kanagawa => Color32::from_rgb(126, 156, 216),
             Self::Ayu => Color32::from_rgb(255, 173, 102),
+            Self::Retro => Color32::from_rgb(51, 255, 102),
         }
     }
 }
@@ -1303,6 +1309,53 @@ impl MonetTheme {
                 warning: Color32::from_rgb(255, 186, 40),
                 warning_container: Color32::from_rgb(88, 63, 0),
             },
+
+            MonetPaletteKind::Retro => Self {
+                kind,
+                primary: Color32::from_rgb(51, 255, 102),
+                on_primary: Color32::from_rgb(4, 24, 10),
+                primary_container: Color32::from_rgb(12, 64, 26),
+                on_primary_container: Color32::from_rgb(170, 255, 190),
+
+                secondary: Color32::from_rgb(102, 230, 136),
+                on_secondary: Color32::from_rgb(4, 24, 10),
+                secondary_container: Color32::from_rgb(16, 56, 26),
+                on_secondary_container: Color32::from_rgb(180, 255, 198),
+
+                tertiary: Color32::from_rgb(120, 245, 200),
+                on_tertiary: Color32::from_rgb(4, 26, 20),
+                tertiary_container: Color32::from_rgb(14, 58, 46),
+                on_tertiary_container: Color32::from_rgb(185, 255, 232),
+
+                background: Color32::from_rgb(4, 10, 6),
+                surface: Color32::from_rgb(4, 10, 6),
+                surface_dim: Color32::from_rgb(2, 7, 4),
+                surface_bright: Color32::from_rgb(26, 48, 32),
+                surface_container_lowest: Color32::from_rgb(2, 6, 3),
+                surface_container_low: Color32::from_rgb(6, 14, 8),
+                surface_container: Color32::from_rgb(10, 22, 13),
+                surface_container_high: Color32::from_rgb(16, 31, 20),
+                surface_container_highest: Color32::from_rgb(22, 40, 26),
+
+                on_surface: Color32::from_rgb(170, 255, 190),
+                on_surface_variant: Color32::from_rgb(112, 198, 134),
+
+                outline: Color32::from_rgb(56, 128, 74),
+                outline_variant: Color32::from_rgb(26, 62, 35),
+
+                error: Color32::from_rgb(255, 110, 82),
+                error_container: Color32::from_rgb(120, 24, 12),
+                on_error: Color32::from_rgb(40, 6, 4),
+                on_error_container: Color32::from_rgb(255, 214, 204),
+
+                success: Color32::from_rgb(51, 255, 102),
+                success_container: Color32::from_rgb(12, 64, 26),
+                on_success: Color32::from_rgb(4, 24, 10),
+                on_success_container: Color32::from_rgb(170, 255, 190),
+
+                warning: Color32::from_rgb(255, 200, 60),
+                warning_container: Color32::from_rgb(76, 56, 8),
+            },
         }
     }
 }
@@ -1342,7 +1395,8 @@ mod tests {
 
     #[test]
     fn every_palette_is_readable_and_layered() {
-        for kind in MonetPaletteKind::ALL {
+        // Retro is hidden from the picker (Konami code) but must still be readable.
+        for kind in MonetPaletteKind::ALL.into_iter().chain([MonetPaletteKind::Retro]) {
             let t = MonetTheme::from_kind(kind);
             assert_eq!(t.kind, kind);
             for (fg, bg, what) in [

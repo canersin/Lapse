@@ -1,7 +1,8 @@
 use eframe::egui::{self, Align2, FontId, Margin, Rect, RichText, Stroke, Vec2};
 use crate::gui::components::button::{m3_small_button, m3_small_button_colored};
 use crate::gui::components::confirm::request_delete;
-use crate::gui::components::logo::draw_lapse_logo;
+use crate::gui::components::logo::draw_lapse_logo_flipped;
+use crate::gui::components::rewind_egg::{paint_rewind, REWIND_SECS};
 use crate::gui::components::thumb::clip_thumbnail;
 use crate::gui::i18n::t;
 use std::time::{Duration, Instant};
@@ -73,6 +74,7 @@ pub fn render_home(
                 ui.add_space(10.0);
             }
 
+            let mut rewind_t = None;
             egui::Frame::none()
                 .fill(theme.surface_container)
                 .stroke(Stroke::new(1.0_f32, theme.outline_variant))
@@ -134,9 +136,15 @@ pub fn render_home(
                             egui::pos2(logo_slot.center().x, title_block.response.rect.center().y),
                             Vec2::splat(56.0),
                         );
-                        draw_lapse_logo(ui.painter(), rect, theme.surface_container_highest, theme.on_surface);
+                        let (flip, elapsed) = logo_flip_egg(ui, rect);
+                        rewind_t = elapsed;
+                        draw_lapse_logo_flipped(ui.painter(), rect, theme.surface_container_highest, theme.on_surface, flip);
                     });
                 });
+
+            if let Some((t, seed)) = rewind_t {
+                paint_rewind(ui.ctx(), theme, t, seed);
+            }
 
             if let Some(st) = status {
                 if let Some(err) = &st.last_error {
@@ -346,6 +354,59 @@ pub fn render_home(
 
             ui.add_space(20.0);
         });
+}
+
+/// 5 rapid clicks on the home logo flip the hourglass to "rewind" while the full-window
+/// rewind plays. Returns the logo's flip, and the seconds since the egg started with a
+/// seed that differs for each run.
+fn logo_flip_egg(ui: &egui::Ui, rect: Rect) -> (f32, Option<(f32, u64)>) {
+    const FLIP_SECS: f64 = 0.8;
+    const HOLD_SECS: f64 = REWIND_SECS as f64 - FLIP_SECS;
+    const TOTAL_SECS: f64 = FLIP_SECS + HOLD_SECS + FLIP_SECS;
+
+    let resp = ui.interact(rect, ui.id().with("logo_egg"), egui::Sense::click());
+    let clicks_id = ui.id().with("logo_egg_clicks");
+    let anim_id = ui.id().with("logo_egg_start");
+    let now = ui.ctx().input(|i| i.time);
+
+    let mut anim_start = ui.data(|d| d.get_temp::<Option<f64>>(anim_id)).flatten();
+    if anim_start.is_none() && resp.clicked() {
+        let (mut count, last) = ui.data(|d| d.get_temp::<(u8, f64)>(clicks_id)).unwrap_or((0, -10.0));
+        if now - last > 1.5 {
+            count = 0;
+        }
+        count += 1;
+        if count >= 5 {
+            anim_start = Some(now);
+            crate::sound::play_rewind();
+            ui.data_mut(|d| {
+                d.insert_temp(anim_id, anim_start);
+                d.insert_temp(clicks_id, (0u8, now));
+            });
+        } else {
+            ui.data_mut(|d| d.insert_temp(clicks_id, (count, now)));
+        }
+    }
+
+    let Some(start) = anim_start else {
+        return (1.0, None);
+    };
+    let elapsed = (now - start).max(0.0);
+    let seed = (start * 1000.0) as u64;
+    if elapsed < FLIP_SECS {
+        ui.ctx().request_repaint();
+        ((std::f32::consts::PI * (elapsed / FLIP_SECS) as f32).cos(), Some((elapsed as f32, seed)))
+    } else if elapsed < FLIP_SECS + HOLD_SECS {
+        ui.ctx().request_repaint();
+        (-1.0, Some((elapsed as f32, seed)))
+    } else if elapsed < TOTAL_SECS {
+        ui.ctx().request_repaint();
+        let t = ((elapsed - FLIP_SECS - HOLD_SECS) / FLIP_SECS) as f32;
+        (-(std::f32::consts::PI * t).cos(), Some((elapsed as f32, seed)))
+    } else {
+        ui.data_mut(|d| d.insert_temp(anim_id, Option::<f64>::None));
+        (1.0, None)
+    }
 }
 
 /// Mutes/unmutes the microphone or desktop audio by editing the recorder's audio sources.

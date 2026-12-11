@@ -2,6 +2,7 @@
 
 pub mod file_pick;
 pub mod app;
+pub mod background_exports;
 pub mod components;
 pub mod i18n;
 pub mod library;

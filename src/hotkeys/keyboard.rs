@@ -362,7 +362,8 @@ impl KeyboardHotkeys {
     }
 
     pub fn configure(&self, cfg: &Config) {
-        let enabled = std::env::var_os("WAYLAND_DISPLAY").is_some() && cfg.hotkey_backend != "x11";
+        // Reading every keyboard is opt-in: the portal covers most desktops.
+        let enabled = cfg.keyboard_hotkeys && std::env::var_os("WAYLAND_DISPLAY").is_some() && cfg.hotkey_backend != "x11";
         let mut settings = self.settings.lock().unwrap_or_else(|e| e.into_inner());
         settings.enabled = enabled;
         settings.bindings = if enabled {

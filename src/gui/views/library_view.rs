@@ -51,9 +51,6 @@ pub fn render_library(
         },
     );
 
-    let fav_id = egui::Id::new("lapse_library_favorites_only");
-    let mut favorites_only: bool = ui.data(|d| d.get_temp(fav_id)).unwrap_or(false);
-
     let date_id = egui::Id::new("lapse_library_date_range");
     let mut date_range: DateRange = ui.data(|d| d.get_temp(date_id)).unwrap_or_default();
 
@@ -71,7 +68,11 @@ pub fn render_library(
     }
     game_counts.sort_by(|a, b| a.0.cmp(&b.0));
 
+    let favorite_count = clips.iter().filter(|c| crate::favorites::is_favorite(save_path, &c.path)).count();
+    let favorites_label = format!("{} ({})", t("Favorites"), favorite_count);
+
     let current_game_label = match selected_game_filter.as_ref() {
+        Some(game) if game == crate::favorites::FILTER => favorites_label.clone(),
         Some(game) => match game_counts.iter().find(|(g, _)| g == game) {
             Some((_, count)) => format!("{} ({})", game, count),
             None => game.clone(),
@@ -95,6 +96,7 @@ pub fn render_library(
         ui.label(RichText::new(t("Game")).size(12.5).color(theme.on_surface_variant));
         m3_dropdown(ui, theme, "lapse_library_game_box", current_game_label, 220.0, |ui| {
             ui.selectable_value(selected_game_filter, None, t("All games"));
+            ui.selectable_value(selected_game_filter, Some(crate::favorites::FILTER.to_string()), favorites_label.as_str());
             for (game, count) in &game_counts {
                 ui.selectable_value(
                     selected_game_filter,
@@ -127,13 +129,8 @@ pub fn render_library(
                 }
             });
         }
-
-        ui.add_space(12.0);
-
-        m3_switch_labeled(ui, theme, &mut favorites_only, t("Favorites only"));
     });
 
-    ui.data_mut(|d| d.insert_temp(fav_id, favorites_only));
     ui.data_mut(|d| d.insert_temp(date_id, date_range));
     ui.data_mut(|d| d.insert_temp(tag_id, selected_tag.clone()));
     ui.add_space(10.0);
@@ -144,13 +141,14 @@ pub fn render_library(
     let mut filtered_clips: Vec<&ClipMetadata> = clips
         .iter()
         .filter(|c| {
-            if favorites_only && !crate::favorites::is_favorite(save_path, &c.path) {
-                return false;
-            }
-            if let Some(ref sel_game) = selected_game_filter {
-                if &c.game_tag != sel_game {
-                    return false;
+            match selected_game_filter.as_deref() {
+                Some(crate::favorites::FILTER) => {
+                    if !crate::favorites::is_favorite(save_path, &c.path) {
+                        return false;
+                    }
                 }
+                Some(game) if c.game_tag != game => return false,
+                _ => {}
             }
             if !date_range.contains(c.modified_time) {
                 return false;

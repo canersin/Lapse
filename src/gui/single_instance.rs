@@ -1,7 +1,9 @@
-//! One Lapse window at a time. The running window listens on a socket in
-//! XDG_RUNTIME_DIR (or localhost TCP on Windows); a second `lapse --gui` (tray "Show", app menu, `lapse gui`)
-//! only asks it to come to the front and exits. Quitting Lapse from the tray
-//! asks it to close.
+//! One Lapse window at a time. The window holds a lock (a flock on
+//! `lapse-gui.lock` in XDG_RUNTIME_DIR, or the bound localhost TCP port on Windows)
+//! from the moment it starts and listens on a socket next to it. A second
+//! `lapse --gui` (tray "Show", app menu, `lapse gui`) can't take the lock, so it
+//! only asks the window to come to the front and exits, also while the window is
+//! still starting. Quitting Lapse from the tray asks it to close.
 
 use std::io::{BufRead, BufReader, Write};
 #[cfg(unix)]
@@ -72,56 +74,79 @@ fn send(message: &[u8]) -> bool {
     }
 }
 
-/// True when a window is already open (and was asked to show itself).
-pub fn raise_existing() -> bool {
-    send(b"show\n")
-}
-
 /// Closes the open window, if any (Lapse is quitting).
 #[allow(dead_code)]
 pub fn close_window() {
     send(b"quit\n");
 }
 
-/// Starts listening for "show" and "quit" from other processes.
+/// Proof that this process is the one Lapse window: keeps the lock and the listener.
+pub struct Instance {
+    #[cfg(unix)]
+    _lock: std::fs::File,
+    #[cfg(unix)]
+    listener: UnixListener,
+    #[cfg(windows)]
+    listener: std::net::TcpListener,
+}
+
 #[cfg(unix)]
-pub fn listen(ctx: eframe::egui::Context) -> Arc<Requests> {
-    let requests = Arc::new(Requests::default());
+fn try_acquire() -> Option<Instance> {
+    use std::os::unix::io::AsRawFd;
     let path = socket_path();
-    // Nothing answered in `raise_existing`, so a leftover file is stale.
-    let _ = std::fs::remove_file(&path);
-    if let Ok(listener) = UnixListener::bind(&path) {
-        let requests = Arc::clone(&requests);
-        std::thread::spawn(move || {
-            for conn in listener.incoming().flatten() {
-                let mut line = String::new();
-                let _ = BufReader::new(conn).read_line(&mut line);
-                let flag = if line.trim() == "quit" { &requests.quit } else { &requests.raise };
-                flag.store(true, Ordering::SeqCst);
-                ctx.request_repaint();
-            }
-        });
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path.with_file_name("lapse-gui.lock"))
+        .ok()?;
+    if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        return None;
     }
-    requests
+    // Only the lock holder gets here, so a socket file left behind is stale.
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).ok()?;
+    Some(Instance { _lock: lock, listener })
 }
 
 #[cfg(windows)]
-pub fn listen(ctx: eframe::egui::Context) -> Arc<Requests> {
-    use std::net::TcpListener;
-    let requests = Arc::new(Requests::default());
-    let port = get_gui_port();
-    if let Ok(listener) = TcpListener::bind(("127.0.0.1", port)) {
-        let requests = Arc::clone(&requests);
-        std::thread::spawn(move || {
-            for conn in listener.incoming().flatten() {
-                let mut line = String::new();
-                let _ = BufReader::new(conn).read_line(&mut line);
-                let flag = if line.trim() == "quit" { &requests.quit } else { &requests.raise };
-                flag.store(true, Ordering::SeqCst);
-                ctx.request_repaint();
-            }
-        });
+fn try_acquire() -> Option<Instance> {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", get_gui_port())).ok()?;
+    Some(Instance { listener })
+}
+
+/// Becomes the Lapse window, or returns None after asking the open one to show itself.
+/// A window that is still starting may not answer yet, so this keeps trying for a few
+/// seconds, and takes over if that window goes away meanwhile.
+pub fn acquire() -> Option<Instance> {
+    for _ in 0..50 {
+        if let Some(instance) = try_acquire() {
+            return Some(instance);
+        }
+        if send(b"show\n") {
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
     }
+    None
+}
+
+/// Starts listening for "show" and "quit" from other processes.
+pub fn listen(instance: Instance, ctx: eframe::egui::Context) -> Arc<Requests> {
+    let requests = Arc::new(Requests::default());
+    let flags = Arc::clone(&requests);
+    std::thread::spawn(move || {
+        // Move the whole instance in, not just the listener, so the lock lasts as
+        // long as the process.
+        let instance = instance;
+        for conn in instance.listener.incoming().flatten() {
+            let mut line = String::new();
+            let _ = BufReader::new(conn).read_line(&mut line);
+            let flag = if line.trim() == "quit" { &flags.quit } else { &flags.raise };
+            flag.store(true, Ordering::SeqCst);
+            ctx.request_repaint();
+        }
+    });
     requests
 }
 

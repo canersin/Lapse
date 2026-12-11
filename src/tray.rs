@@ -27,6 +27,12 @@ const MENU: &[Option<(&str, TrayAction)>] = &[
     Some(("Quit Lapse", TrayAction::Quit)),
 ];
 
+/// A menu entry in the language picked in Settings.
+fn menu_label(recorder: &Arc<Mutex<Recorder>>, label: &'static str) -> &'static str {
+    let language = recorder.lock().map(|r| r.config().language.clone()).unwrap_or_default();
+    crate::gui::i18n::tr_in(&language, label)
+}
+
 fn run(recorder: &Arc<Mutex<Recorder>>, action: TrayAction) {
     match action {
         TrayAction::Show => show_window(),
@@ -54,7 +60,7 @@ fn run(recorder: &Arc<Mutex<Recorder>>, action: TrayAction) {
 
 /// Starts the GUI; a second window is refused there and raises the open one instead.
 fn show_window() {
-    let Ok(exe) = std::env::current_exe() else { return };
+    let Ok(exe) = crate::utils::own_exe() else { return };
     if let Ok(mut child) = std::process::Command::new(exe).arg("--gui").spawn() {
         // Reap it so a closed window doesn't stay behind as a zombie of the daemon.
         std::thread::spawn(move || {
@@ -64,7 +70,8 @@ fn show_window() {
 }
 
 #[cfg(target_os = "linux")]
-const ICON_NAME: &str = "lapse-symbolic";
+// Its own name, not the app icon's, so panels that cached an older version load it fresh.
+const ICON_NAME: &str = "lapse-tray-symbolic";
 #[cfg(target_os = "linux")]
 const SYMBOLIC_SVG: &[u8] = include_bytes!("../assets/lapse-symbolic.svg");
 #[cfg(target_os = "linux")]
@@ -114,7 +121,7 @@ impl ksni::Tray for LapseTray {
                 Some((label, action)) => {
                     let action = *action;
                     StandardItem {
-                        label: (*label).into(),
+                        label: menu_label(&self.recorder, label).into(),
                         activate: Box::new(move |t: &mut Self| {
                             run(&t.recorder, action);
                         }),
@@ -184,8 +191,10 @@ mod win32 {
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::Shell::{
-        Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
+        Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_USER, NIM_ADD, NIM_DELETE,
+        NIM_MODIFY, NIN_BALLOONUSERCLICK, NOTIFYICONDATAW,
     };
+    use std::sync::atomic::{AtomicIsize, Ordering};
     use windows::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
         DestroyMenu, DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics, LoadIconW,
@@ -207,6 +216,43 @@ mod win32 {
 
     thread_local! {
         static TRAY_STATE: RefCell<Option<TrayState>> = const { RefCell::new(None) };
+    }
+
+    // The tray window and icon, for notifications sent from other threads.
+    static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
+    static TRAY_ICON: AtomicIsize = AtomicIsize::new(0);
+    /// The clip the last notification was about; clicking the notification opens it.
+    static NOTIFIED_CLIP: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
+
+    /// Shows a notification from the tray icon. Windows turns it into a toast that never
+    /// takes focus, so a fullscreen game keeps running. False when there is no tray here.
+    pub fn show_notification(title: &str, body: &str, clip: Option<std::path::PathBuf>) -> bool {
+        let hwnd = TRAY_HWND.load(Ordering::Acquire);
+        if hwnd == 0 {
+            return false;
+        }
+        let mut nid = NOTIFYICONDATAW {
+            cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+            hWnd: HWND(hwnd as *mut _),
+            uID: TRAY_ICON_ID,
+            uFlags: NIF_INFO,
+            dwInfoFlags: NIIF_USER,
+            hBalloonIcon: HICON(TRAY_ICON.load(Ordering::Acquire) as *mut _),
+            ..Default::default()
+        };
+        let copy = |dst: &mut [u16], text: &str| {
+            let room = dst.len() - 1;
+            for (d, c) in dst.iter_mut().zip(text.encode_utf16().take(room)) {
+                *d = c;
+            }
+        };
+        copy(&mut nid.szInfoTitle, title);
+        copy(&mut nid.szInfo, body);
+        if let Ok(mut last) = NOTIFIED_CLIP.lock() {
+            *last = clip;
+        }
+        // SAFETY: plain shell call on the tray icon this process added.
+        unsafe { Shell_NotifyIconW(NIM_MODIFY, &nid).as_bool() }
     }
 
     unsafe fn create_tray_icon() -> HICON {
@@ -326,7 +372,7 @@ mod win32 {
             let id = i + 1;
             match entry {
                 Some((label, _)) => {
-                    let wide: Vec<u16> = label.encode_utf16().chain(std::iter::once(0)).collect();
+                    let wide: Vec<u16> = menu_label(recorder, label).encode_utf16().chain(std::iter::once(0)).collect();
                     let _ = AppendMenuW(menu, MF_STRING, id, PCWSTR(wide.as_ptr()));
                 }
                 None => {
@@ -395,6 +441,12 @@ mod win32 {
                     }
                     return LRESULT(0);
                 }
+                NIN_BALLOONUSERCLICK => {
+                    if let Some(clip) = NOTIFIED_CLIP.lock().ok().and_then(|mut c| c.take()) {
+                        let _ = open::that(clip);
+                    }
+                    return LRESULT(0);
+                }
                 _ => {}
             }
         } else if taskbar_msg != 0 && msg == taskbar_msg {
@@ -451,6 +503,8 @@ mod win32 {
             )?;
 
             let icon = create_tray_icon();
+            TRAY_HWND.store(hwnd.0 as isize, Ordering::Release);
+            TRAY_ICON.store(icon.0 as isize, Ordering::Release);
             let taskbar_created_msg = RegisterWindowMessageW(w!("TaskbarCreated"));
 
             TRAY_STATE.with(|s| {
@@ -489,7 +543,7 @@ mod win32 {
 }
 
 #[cfg(windows)]
-pub use win32::setup_and_run;
+pub use win32::{setup_and_run, show_notification};
 
 #[cfg(not(any(target_os = "linux", windows)))]
 pub fn setup_and_run(_recorder: Arc<Mutex<Recorder>>) -> anyhow::Result<()> {

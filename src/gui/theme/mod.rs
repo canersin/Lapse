@@ -46,4 +46,9 @@ pub fn apply_theme(ctx: &egui::Context, theme: &MonetTheme) {
     visuals.code_bg_color = theme.surface_container_highest;
 
     ctx.set_visuals(visuals);
+    // Scroll bars float over the page; keep their strip free so they never cover a
+    // card or button at the right edge.
+    ctx.style_mut(|style| {
+        style.spacing.scroll.floating_allocated_width = style.spacing.scroll.bar_width + 4.0;
+    });
 }

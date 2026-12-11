@@ -1,6 +1,6 @@
 [package]
 name = "Lapse"
-version = "2.3.0"
+version = "2.4.0"
 edition = "2021"
 authors = ["Ersin Can Karaca <canersinkaraca@gmail.com>"]
 description = "Modern and lightweight game clipper for Linux"
@@ -88,8 +88,8 @@ assets = [
     ["target/release/Lapse", "usr/bin/Lapse", "755"],
     ["assets/lapse.desktop", "usr/share/applications/lapse.desktop", "644"],
     ["assets/icon.png", "usr/share/pixmaps/lapse.png", "644"],
-    ["assets/shutter.ogg", "usr/share/sounds/lapse/shutter.ogg", "644"],
+    ["assets/save.ogg", "usr/share/sounds/lapse/save.ogg", "644"],
 ]
 [package.metadata.appimage]
-assets = ["assets/icon.png", "assets/shutter.ogg", "assets/lapse.desktop"]
+assets = ["assets/icon.png", "assets/save.ogg", "assets/lapse.desktop"]
 icon = "assets/icon.png"

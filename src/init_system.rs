@@ -44,8 +44,10 @@ mod linux {
 
     pub fn sync_autostart(enable: bool) {
         let exe = get_target_exe();
-        let home = std::env::var("HOME").unwrap_or_default();
-        let home_path = PathBuf::from(&home);
+        // Without a home folder the paths below would land in the current folder.
+        let Some(home_path) = std::env::var_os("HOME").map(PathBuf::from).filter(|h| h.is_absolute()) else {
+            return;
+        };
 
         sync_xdg_desktop(&home_path, &exe, enable);
         // A Flatpak can't manage the host's services.

@@ -12,6 +12,10 @@ pub const DISCORD_LIMIT_BYTES: u64 = 10 * 1024 * 1024;
 const DISCORD_TARGET_BYTES: f64 = 9.4 * 1024.0 * 1024.0;
 /// Streamable's free upload limit is 250 MiB; aim a little under it.
 const STREAMABLE_TARGET_BYTES: f64 = 240.0 * 1024.0 * 1024.0;
+/// Share-link copies: at most this bitrate and size. They are sent from the user's home
+/// connection, so they must stream without stalling and reach Discord's embedder quickly.
+const WEB_MAX_KBPS: f64 = 3000.0;
+const WEB_MAX_BYTES: f64 = 24.0 * 1024.0 * 1024.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum AudioFormat {
@@ -56,6 +60,8 @@ pub enum ExportPreset {
     Discord,
     /// Re-encode to fit Streamable's 250 MB limit.
     Streamable,
+    /// Re-encode small enough to stream from a share link.
+    Web,
     /// 9:16 for TikTok / Shorts / Reels: a vertical slice of the picture.
     Vertical,
     Gif,
@@ -71,6 +77,7 @@ impl ExportPreset {
             Self::Precise => "Precise",
             Self::Discord => "Discord",
             Self::Streamable => "Streamable",
+            Self::Web => "Web",
             Self::Vertical => "Vertical",
             Self::Gif => "GIF",
             Self::Audio(_) => "Audio",
@@ -79,10 +86,11 @@ impl ExportPreset {
 
     pub fn description(self) -> &'static str {
         match self {
-            Self::Fast => "Instant, original quality. Cut points may shift up to ~2 s to the nearest keyframe.",
+            Self::Fast => "Instant, original quality. A few players may show up to ~2 s before the start.",
             Self::Precise => "Exact cut points, near-original quality. Takes a little longer.",
             Self::Discord => "Shrinks the clip to under 10 MB so it uploads to Discord without Nitro.",
             Self::Streamable => "Shrinks the clip to under 250 MB for Streamable.",
+            Self::Web => "A light copy that plays smoothly from a share link.",
             Self::Vertical => "9:16 video (1080x1920) for Shorts, TikTok and Reels. Move the frame to pick which part of the picture is kept.",
             Self::Gif => "Animated GIF (480p, 15 fps, no sound). Best for short moments.",
             Self::Audio(_) => "Audio only. Pick the format below.",
@@ -552,22 +560,47 @@ impl ExportJob {
     }
 }
 
-/// `clip_trim_143005.mp4` next to the input.
-pub fn default_output(input: &Path, preset: ExportPreset) -> PathBuf {
-    let stem = input.file_stem().and_then(|s| s.to_str()).unwrap_or("clip");
-    let suffix = match preset {
+/// The suffix an export adds before its time stamp, as in `clip_trim_143005.mp4`.
+fn output_suffix(preset: ExportPreset) -> &'static str {
+    match preset {
         ExportPreset::Discord => "discord",
         ExportPreset::Streamable => "streamable",
+        ExportPreset::Web => "web",
         ExportPreset::Vertical => "vertical",
         ExportPreset::Gif => "gif",
         ExportPreset::Audio(_) => "audio",
         _ => "trim",
-    };
+    }
+}
+
+/// The clip name without the `_trim_143005`-style endings earlier exports added, so
+/// editing an edited clip doesn't make the name longer every time.
+fn base_stem(stem: &str) -> &str {
+    const SUFFIXES: [&str; 7] = ["trim", "discord", "streamable", "web", "vertical", "gif", "audio"];
+    let mut stem = stem;
+    while let Some((rest, stamp)) = stem.rsplit_once('_') {
+        let Some((rest, suffix)) = rest.rsplit_once('_') else { break };
+        if stamp.len() != 6 || !stamp.bytes().all(|b| b.is_ascii_digit()) || !SUFFIXES.contains(&suffix) || rest.is_empty() {
+            break;
+        }
+        stem = rest;
+    }
+    stem
+}
+
+/// `clip_trim_143005.mp4` next to the input; `_2`, `_3`... if that name is taken.
+pub fn default_output(input: &Path, preset: ExportPreset) -> PathBuf {
+    let stem = base_stem(input.file_stem().and_then(|s| s.to_str()).unwrap_or("clip"));
     let time = chrono::Local::now().format("%H%M%S");
-    input
-        .parent()
-        .unwrap_or_else(|| Path::new("."))
-        .join(format!("{}_{}_{}.{}", stem, suffix, time, preset.extension()))
+    let dir = input.parent().unwrap_or_else(|| Path::new("."));
+    let name = format!("{}_{}_{}", stem, output_suffix(preset), time);
+    let mut out = dir.join(format!("{}.{}", name, preset.extension()));
+    let mut n = 2;
+    while out.exists() {
+        out = dir.join(format!("{}_{}.{}", name, n, preset.extension()));
+        n += 1;
+    }
+    out
 }
 
 fn cleanup_old_share_files(dir: &Path) {
@@ -588,7 +621,7 @@ fn cleanup_old_share_files(dir: &Path) {
     }
 }
 
-fn share_dir() -> PathBuf {
+pub fn share_dir() -> PathBuf {
     std::env::temp_dir().join("lapse-share")
 }
 
@@ -684,6 +717,12 @@ pub fn streamable_plan(duration: f64, has_audio: bool, scale: f64) -> (u32, u32,
     size_budget_plan(STREAMABLE_TARGET_BYTES, duration, has_audio, 128.0, scale)
 }
 
+/// Share link: about 3 Mbps, and never more than 24 MB however long the clip is.
+pub fn web_plan(duration: f64, has_audio: bool, scale: f64) -> (u32, u32, u32) {
+    let target = (WEB_MAX_KBPS * 1000.0 / 8.0 * duration.max(0.5)).min(WEB_MAX_BYTES);
+    size_budget_plan(target, duration, has_audio, 128.0, scale)
+}
+
 /// Upload limit of a preset that shrinks clips for a site (Discord, Streamable).
 fn size_limit(preset: ExportPreset) -> Option<u64> {
     match preset {
@@ -696,16 +735,16 @@ fn size_limit(preset: ExportPreset) -> Option<u64> {
 fn size_audio_bitrate(preset: ExportPreset) -> Option<&'static str> {
     match preset {
         ExportPreset::Discord => Some("96k"),
-        ExportPreset::Streamable => Some("128k"),
+        ExportPreset::Streamable | ExportPreset::Web => Some("128k"),
         _ => None,
     }
 }
 
 fn size_plan(preset: ExportPreset, duration: f64, has_audio: bool, scale: f64) -> (u32, u32, u32) {
-    if preset == ExportPreset::Streamable {
-        streamable_plan(duration, has_audio, scale)
-    } else {
-        discord_plan(duration, has_audio, scale)
+    match preset {
+        ExportPreset::Streamable => streamable_plan(duration, has_audio, scale),
+        ExportPreset::Web => web_plan(duration, has_audio, scale),
+        _ => discord_plan(duration, has_audio, scale),
     }
 }
 
@@ -1270,7 +1309,7 @@ pub fn build_args_with_overlays(
         (vw, vh)
     };
 
-    let reencodes = matches!(req.preset, ExportPreset::Precise | ExportPreset::Discord | ExportPreset::Streamable | ExportPreset::Vertical)
+    let reencodes = matches!(req.preset, ExportPreset::Precise | ExportPreset::Discord | ExportPreset::Streamable | ExportPreset::Web | ExportPreset::Vertical)
         || (req.preset == ExportPreset::Fast && (effective_crop.is_some() || !overlays.is_empty()));
     let vaapi = !cfg!(windows) && encoder == H264Encoder::Vaapi && reencodes;
     if vaapi {
@@ -1350,7 +1389,7 @@ pub fn build_args_with_overlays(
         }
     }
 
-    let single_track = matches!(req.preset, ExportPreset::Discord | ExportPreset::Streamable | ExportPreset::Vertical | ExportPreset::Audio(_));
+    let single_track = matches!(req.preset, ExportPreset::Discord | ExportPreset::Streamable | ExportPreset::Web | ExportPreset::Vertical | ExportPreset::Audio(_));
     let has_sound_overlays = req.preset != ExportPreset::Gif
         && overlays.iter().any(|o| match &o.kind {
             OverlayKind::Audio { .. } => true,
@@ -1432,7 +1471,7 @@ pub fn build_args_with_overlays(
                 enc_filters.push("scale=1080:1920:flags=lanczos".into());
                 video_encode_args_for(encoder, &mut args, &mut enc_filters, Some(20), None);
             }
-            ExportPreset::Discord | ExportPreset::Streamable => {
+            ExportPreset::Discord | ExportPreset::Streamable | ExportPreset::Web => {
                 let (video_kbps, height, fps) = size_plan(req.preset, duration, audio != AudioOut::None, scale);
                 graph_parts.push(format!("{}scale=-2:'min({},ih)',fps={}[vfinal]", cur_v, height, fps));
                 cur_v = "[vfinal]".to_string();
@@ -1501,7 +1540,10 @@ pub fn build_args_with_overlays(
                     push_audio(&mut args, &audio, &["-c:a", "aac", "-b:a", "192k"]);
                     video_encode_args_for(encoder, &mut args, &mut filters, Some(18), None);
                 } else {
-                    args.extend(["-map", "0:v:0", "-c:v", "copy", "-avoid_negative_ts", "make_zero"].map(String::from));
+                    // Stream copy starts at the keyframe before the cut; the mp4 edit list ffmpeg
+                    // writes hides those frames, so the clip is as long as the selection.
+                    // make_zero would undo that and add up to ~2 s.
+                    args.extend(["-map", "0:v:0", "-c:v", "copy"].map(String::from));
                     let copy = matches!(audio, AudioOut::AllTracks | AudioOut::GameTrack);
                     let codec: &[&str] = if copy { &["-c:a", "copy"] } else { &["-c:a", "aac", "-b:a", "192k"] };
                     push_audio(&mut args, &audio, codec);
@@ -1512,7 +1554,7 @@ pub fn build_args_with_overlays(
                 push_audio(&mut args, &audio, &["-c:a", "aac", "-b:a", "192k"]);
                 video_encode_args_for(encoder, &mut args, &mut filters, Some(18), None);
             }
-            ExportPreset::Discord | ExportPreset::Streamable => {
+            ExportPreset::Discord | ExportPreset::Streamable | ExportPreset::Web => {
                 let (video_kbps, height, fps) = size_plan(req.preset, duration, audio != AudioOut::None, scale);
                 filters.push(format!("scale=-2:'min({},ih)'", height));
                 filters.push(format!("fps={}", fps));
@@ -1564,6 +1606,15 @@ pub fn start(req: ExportRequest) -> ExportJob {
     let limit = size_limit(req.preset);
     run_job(duration, output, move |tmp| {
         let tracks = audio_stream_count(&req.input);
+        // A copy that keeps every audio track separate keeps their names too, so the
+        // trimmer and later exports still know which track is the game or the mic.
+        let names = crate::tracks::load_for(&req.input, 0);
+        let single = matches!(req.preset, ExportPreset::Discord | ExportPreset::Streamable | ExportPreset::Web | ExportPreset::Vertical | ExportPreset::Audio(_));
+        if names.len() == tracks && req.overlays.is_empty() && plan_audio(&req.audio, tracks, single) == AudioOut::AllTracks {
+            if let Ok(json) = serde_json::to_vec_pretty(&names) {
+                let _ = std::fs::write(crate::tracks::path_for_clip(&req.output), json);
+            }
+        }
         // Discord and Streamable exports retry with a smaller budget if the first attempt is too big.
         let scales: &[f64] = if limit.is_some() { &[1.0, 0.85, 0.7] } else { &[1.0] };
         scales.iter().map(|scale| build_args(&req, tracks, *scale, tmp)).collect()
@@ -2067,7 +2118,7 @@ mod tests {
         let ok = cmd.arg(&input).status().unwrap().success();
         assert!(ok);
 
-        for preset in ExportPreset::ALL.into_iter().chain([ExportPreset::Streamable]) {
+        for preset in ExportPreset::ALL.into_iter().chain([ExportPreset::Streamable, ExportPreset::Web]) {
             let out = dir.join(format!("out-{}.{}", preset.label(), preset.extension()));
             let job = start(ExportRequest { input: input.clone(), start: 3.0, end: 9.0, preset, audio: AudioMix::default(), output: out.clone(), crop: None, overlays: Vec::new() });
             let state = loop {
@@ -2542,5 +2593,16 @@ mod tests {
         assert!(is_share_temp(&out));
         assert!(!is_share_temp(input));
         assert!(!is_share_temp(Path::new("/home/user/Videos/Lapse/clip.mp4")));
+    }
+
+    #[test]
+    fn edited_clips_keep_a_short_name() {
+        assert_eq!(base_stem("Deadlock_2026-12-03_01-35-06_trim_015005_trim_161705_web_175641_discord_180031"), "Deadlock_2026-12-03_01-35-06");
+        assert_eq!(base_stem("Deadlock_2026-12-03_01-35-06"), "Deadlock_2026-12-03_01-35-06");
+        assert_eq!(base_stem("Replay_2026-12-03_04-20-36_Ace"), "Replay_2026-12-03_04-20-36_Ace");
+        assert_eq!(base_stem("trim_123456"), "trim_123456");
+        let out = default_output(Path::new("/nowhere/Fortnite_2026-12-03_02-20-45_trim_010101_trim_020202.mp4"), ExportPreset::Fast);
+        let name = out.file_name().unwrap().to_str().unwrap();
+        assert!(name.starts_with("Fortnite_2026-12-03_02-20-45_trim_") && name.len() == "Fortnite_2026-12-03_02-20-45_trim_000000.mp4".len(), "{}", name);
     }
 }

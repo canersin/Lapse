@@ -11,12 +11,14 @@ pub mod input;
 pub mod logo;
 pub mod motion;
 pub mod nav_rail;
+pub mod rewind_egg;
 pub mod notice;
 pub mod number_field;
 pub mod segmented;
 pub mod slider;
 pub mod text_field;
 pub mod thumb;
+pub mod title_bar;
 
 pub use button::*;
 pub use card::*;

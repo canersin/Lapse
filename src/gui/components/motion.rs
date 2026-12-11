@@ -24,6 +24,92 @@ pub fn hover_t(ui: &egui::Ui, resp: &Response) -> f32 {
     ease_out(ui.ctx().animate_bool_with_time(resp.id.with("hover"), resp.hovered(), FAST))
 }
 
+#[derive(Clone, Copy)]
+struct SpringRectState {
+    left: f32,
+    right: f32,
+    top: f32,
+    bottom: f32,
+    v_left: f32,
+    v_right: f32,
+    v_top: f32,
+    v_bottom: f32,
+}
+
+/// Animates a [`Rect`] towards `target` with a damped spring per edge.
+/// The leading horizontal edge is stiffer than the trailing edge so sliding pills
+/// stretch slightly in motion and settle with a subtle wobble.
+pub fn spring_rect(ctx: &egui::Context, id: Id, target: Rect) -> Rect {
+    let Some(mut s) = ctx.data(|d| d.get_temp::<SpringRectState>(id)) else {
+        let init = SpringRectState {
+            left: target.left(),
+            right: target.right(),
+            top: target.top(),
+            bottom: target.bottom(),
+            v_left: 0.0,
+            v_right: 0.0,
+            v_top: 0.0,
+            v_bottom: 0.0,
+        };
+        ctx.data_mut(|d| d.insert_temp(id, init));
+        return target;
+    };
+
+    let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0).max(0.0);
+    // Under 1 so it overshoots: about 10% of the distance, then a short wobble.
+    let ratio = 0.6_f32;
+    let dx = target.center().x - 0.5 * (s.left + s.right);
+    let (k_left, k_right) = if dx > 0.5 {
+        (230.0_f32, 420.0_f32)
+    } else if dx < -0.5 {
+        (420.0_f32, 230.0_f32)
+    } else {
+        (300.0_f32, 300.0_f32)
+    };
+    let k_vert = 300.0_f32;
+
+    let step = |x: &mut f32, v: &mut f32, goal: f32, k: f32| {
+        let c = 2.0 * ratio * k.sqrt();
+        let accel = k * (goal - *x) - c * *v;
+        *v += accel * dt;
+        *x += *v * dt;
+    };
+
+    step(&mut s.left, &mut s.v_left, target.left(), k_left);
+    step(&mut s.right, &mut s.v_right, target.right(), k_right);
+    step(&mut s.top, &mut s.v_top, target.top(), k_vert);
+    step(&mut s.bottom, &mut s.v_bottom, target.bottom(), k_vert);
+
+    let settled = (s.left - target.left()).abs() < 0.3
+        && (s.right - target.right()).abs() < 0.3
+        && (s.top - target.top()).abs() < 0.3
+        && (s.bottom - target.bottom()).abs() < 0.3
+        && s.v_left.abs() < 1.0
+        && s.v_right.abs() < 1.0
+        && s.v_top.abs() < 1.0
+        && s.v_bottom.abs() < 1.0;
+
+    if settled {
+        s.left = target.left();
+        s.right = target.right();
+        s.top = target.top();
+        s.bottom = target.bottom();
+        s.v_left = 0.0;
+        s.v_right = 0.0;
+        s.v_top = 0.0;
+        s.v_bottom = 0.0;
+    } else {
+        ctx.request_repaint();
+    }
+
+    ctx.data_mut(|d| d.insert_temp(id, s));
+
+    Rect::from_min_max(
+        Pos2::new(s.left.min(s.right), s.top.min(s.bottom)),
+        Pos2::new(s.left.max(s.right), s.top.max(s.bottom)),
+    )
+}
+
 /// 0..1 sine pulse with the given period. Keeps the UI repainting, but only smoothly
 /// while the window is focused, so an idle Lapse window in the background costs ~no CPU.
 pub fn pulse(ui: &egui::Ui, period_secs: f32) -> f32 {
@@ -86,25 +172,6 @@ pub fn centered_label(ui: &mut egui::Ui, text: egui::RichText, height: f32) -> R
         ui.add(egui::Label::new(text).wrap(false))
     })
     .inner
-}
-
-/// Fades the freshly shown page in by painting a fading cover over it.
-/// Call after rendering the page content, with a key that changes when the page changes.
-pub fn page_fade_in(ui: &egui::Ui, theme: &MonetTheme, rect: Rect, page_key: impl std::hash::Hash) {
-    let id = Id::new("lapse_page_fade");
-    let key = egui::util::hash(page_key);
-    let now = ui.input(|i| i.time);
-    let (last_key, start) = ui.data(|d| d.get_temp::<(u64, f64)>(id)).unwrap_or((key, now - 10.0));
-    let start = if last_key != key { now } else { start };
-    ui.data_mut(|d| d.insert_temp(id, (key, start)));
-
-    let t = ((now - start) as f32 / MEDIUM).clamp(0.0, 1.0);
-    if t < 1.0 {
-        let alpha = 1.0 - ease_out(t);
-        ui.painter()
-            .rect_filled(rect, 0.0, theme.background.gamma_multiply(alpha));
-        ui.ctx().request_repaint();
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -241,4 +308,27 @@ pub fn live_pill(ui: &mut egui::Ui, theme: &MonetTheme, text: &str, color: Color
     p.text(Pos2::new(rect.left() + 22.0, rect.center().y), Align2::LEFT_CENTER, text, font, color);
     let _ = theme;
     resp
+}
+
+#[cfg(test)]
+mod spring_tests {
+    use super::*;
+
+    #[test]
+    fn pill_overshoots_a_little_then_settles_on_the_tab() {
+        let ctx = egui::Context::default();
+        let id = Id::new("pill");
+        let first = Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(100.0, 30.0));
+        let second = Rect::from_min_size(Pos2::new(600.0, 0.0), Vec2::new(100.0, 30.0));
+        assert_eq!(spring_rect(&ctx, id, first), first);
+        let mut furthest: f32 = 0.0;
+        let mut r = first;
+        for _ in 0..240 {
+            r = spring_rect(&ctx, id, second);
+            assert!(r.min.x <= r.max.x && r.min.y <= r.max.y);
+            furthest = furthest.max(r.right());
+        }
+        assert!(furthest > second.right() + 10.0 && furthest < second.right() + 90.0, "overshoot {}", furthest - second.right());
+        assert_eq!(r, second);
+    }
 }

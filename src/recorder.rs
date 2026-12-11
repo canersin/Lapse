@@ -52,9 +52,21 @@ pub fn clamp_resolution_to_monitor(
     (w.max(2), h.max(2))
 }
 
+/// The game a clip saved now belongs to: the one detected now, or else the last one seen
+/// within the replay length (the player alt-tabbed out, or the game's window lost focus).
+fn game_for_save(config: &Config, last_game: &Option<(String, std::time::Instant)>) -> Option<String> {
+    crate::hardware::game_detector::detect_current_game(&config.games).map(|g| g.name).or_else(|| {
+        last_game
+            .as_ref()
+            .filter(|(_, seen)| seen.elapsed().as_secs() <= config.replay_seconds as u64)
+            .map(|(name, _)| name.clone())
+    })
+}
+
 #[cfg(target_os = "linux")]
 mod linux {
     use super::*;
+    use chrono::Timelike;
     use std::io::{BufRead, BufReader, Write};
     use std::process::{Child, Command, Stdio};
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -106,6 +118,8 @@ pub struct Recorder {
     record_started: Option<SystemTime>,
     /// Game seen by the last `on_game_tick`.
     current_game: Option<String>,
+    /// Last game detected and when, so a clip saved after alt-tabbing keeps its name.
+    last_game: Option<(String, Instant)>,
     /// Per-game (fps, kbps, resolution) overrides in effect for the running replay buffer.
     profile: Option<GameProfile>,
     /// Game mode with no game open: the buffer is off until one starts.
@@ -175,7 +189,7 @@ fn monitor_connected(name: &str) -> bool {
 const MAX_CONSECUTIVE_FAILURES: u32 = 6;
 
 fn notify_async(summary: &str, body: &str) {
-    crate::utils::send_notification(summary, body, "media-record");
+    crate::utils::send_notification(summary, body, &crate::utils::app_icon());
 }
 
 fn resolve_app_name(configured: &str, running_apps: &[String]) -> String {
@@ -436,6 +450,75 @@ pub fn cleanup_orphan() {
     }
 }
 
+/// Whether applying `new` over `old` restarts gpu-screen-recorder (and so empties the
+/// replay buffer). Only settings on its command line do; theme, hotkeys, autostart etc.
+/// must not wipe the buffer.
+pub fn restarts_buffer(old: &Config, new: &Config) -> bool {
+    let recording_view = |c: &Config| {
+        let mut c = c.clone();
+        let d = Config::default();
+        c.theme_palette = d.theme_palette;
+        c.autostart = d.autostart;
+        c.check_updates = d.check_updates;
+        c.sidebar_width = d.sidebar_width;
+        c.sidebar_collapsed = d.sidebar_collapsed;
+        c.discord_rpc = d.discord_rpc;
+        c.discord_rpc_button = d.discord_rpc_button;
+        c.hotkey_replay = d.hotkey_replay;
+        c.hotkey_replay_mod = d.hotkey_replay_mod;
+        c.hotkey_record = d.hotkey_record;
+        c.hotkey_record_mod = d.hotkey_record_mod;
+        c.game_gpu = d.game_gpu;
+        c.cleanup_enabled = d.cleanup_enabled;
+        c.cleanup_max_gb = d.cleanup_max_gb;
+        c.cleanup_old_enabled = d.cleanup_old_enabled;
+        c.cleanup_old_days = d.cleanup_old_days;
+        c.hotkey_backend = d.hotkey_backend;
+        c.keyboard_hotkeys = d.keyboard_hotkeys;
+        c.share_allow_ssh_fallback = d.share_allow_ssh_fallback;
+        c.language = d.language;
+        c.first_run_done = d.first_run_done;
+        c.save_sound = d.save_sound;
+        c.save_sound_path = d.save_sound_path.clone();
+        c.save_notification = d.save_notification;
+        c.capture_mode = d.capture_mode;
+        // Per-game settings are applied through `profile` below.
+        c.games = d.games;
+        c.auto_game_profiles = d.auto_game_profiles;
+        // Read when the buffer next starts; switching it alone must not drop the buffer.
+        c.low_memory_guard = d.low_memory_guard;
+        c.cs2_auto_clip = d.cs2_auto_clip;
+        c.cs2_min_kills = d.cs2_min_kills;
+        c.dota_auto_clip = d.dota_auto_clip;
+        c.dota_min_kills = d.dota_min_kills;
+        c.lol_auto_clip = d.lol_auto_clip;
+        c.lol_min_kills = d.lol_min_kills;
+        c.cs2_lead_in = d.cs2_lead_in;
+        c.dota_lead_in = d.dota_lead_in;
+        c.lol_lead_in = d.lol_lead_in;
+        c.hotkey_short = d.hotkey_short;
+        c.hotkey_short_mod = d.hotkey_short_mod;
+        c.short_save_seconds = d.short_save_seconds;
+        c.hotkey_screenshot = d.hotkey_screenshot;
+        c.hotkey_screenshot_mod = d.hotkey_screenshot_mod;
+        c.hotkey_marker = d.hotkey_marker;
+        c.hotkey_marker_mod = d.hotkey_marker_mod;
+        c.extra_hotkeys = d.extra_hotkeys;
+        // The gain is applied live in the mic pipe; only whether the pipe is used matters.
+        c.mic_gain = if !c.noise_suppression && (c.mic_gain - 1.0).abs() >= 0.01 { 2.0 } else { 1.0 };
+        c.audio_offset_ms = d.audio_offset_ms;
+        c.discord_webhook = d.discord_webhook.clone();
+        c.gamepad_hotkey = d.gamepad_hotkey;
+        c.gamepad_buttons = d.gamepad_buttons.clone();
+        c.noise_source = d.noise_source.clone();
+        c.voice_trigger_enabled = d.voice_trigger_enabled;
+        c.voice_sensitivity = d.voice_sensitivity;
+        c.voice_beep = d.voice_beep;
+        c
+    };
+    recording_view(old) != recording_view(new)
+}
+
 fn generate_thumbnail(base_save_path: &Path, video: &Path) {
     let out = crate::clip_index::thumb_path_for(base_save_path, video);
     crate::clip_index::generate_thumbnail(video, &out);
@@ -447,7 +530,8 @@ fn handle_saved_replay(shared: &Shared, base_save_path: &Path, saved: PathBuf) {
     let saved_at = SystemTime::now();
     let notify = shared.notify.load(Ordering::Relaxed);
     let game = shared.pending_game.lock().ok().and_then(|mut g| g.take());
-    if let Some(secs) = shared.pending_trim.lock().ok().and_then(|mut t| t.take()) {
+    let trimmed_to = shared.pending_trim.lock().ok().and_then(|mut t| t.take());
+    if let Some(secs) = trimmed_to {
         trim_to_last(&saved, secs);
     }
     let offset = shared.audio_offset_ms.load(Ordering::Relaxed);
@@ -455,6 +539,8 @@ fn handle_saved_replay(shared: &Shared, base_save_path: &Path, saved: PathBuf) {
         shift_audio(&saved, offset);
     }
     let label = shared.pending_label.lock().ok().and_then(|mut l| l.take());
+    let now = chrono::Local::now();
+    let label_for_note = label.clone();
     let saved = match label.map(|l| labelled_name(&saved, &l)) {
         Some(named) if std::fs::rename(&saved, &named).is_ok() => named,
         _ => saved,
@@ -481,12 +567,22 @@ fn handle_saved_replay(shared: &Shared, base_save_path: &Path, saved: PathBuf) {
         }
         None => (saved, filename),
     };
+    let duration = crate::clip_index::probe_duration(&final_path);
     if notify {
-        crate::utils::send_clip_notification("Lapse - Replay Saved", &format!("Saved to {}", shown), final_path.clone());
+        let mut body = format!("Saved to {}", shown);
+        if let Some(note) = crate::easter::clip_note(label_for_note.as_deref(), now.hour(), now.minute(), duration) {
+            body.push('\n');
+            body.push_str(note);
+        }
+        // A short save says so, so it can't be mistaken for a full replay.
+        let summary = match trimmed_to {
+            Some(secs) => format!("Lapse - Last {} s Saved", secs),
+            None => "Lapse - Replay Saved".to_string(),
+        };
+        crate::utils::send_clip_notification(&summary, &body, final_path.clone());
     }
 
     if let Ok(marks) = shared.markers.lock() {
-        let duration = crate::clip_index::probe_duration(&final_path);
         let offsets = crate::markers::offsets_in_clip(&marks, saved_at, duration);
         crate::markers::save(base_save_path, &final_path, &offsets);
     }
@@ -594,6 +690,7 @@ impl Recorder {
             current_record_path: None,
             record_started: None,
             current_game: None,
+            last_game: None,
             profile: None,
             waiting_for_game: false,
             no_game_ticks: 0,
@@ -621,70 +718,7 @@ impl Recorder {
     }
 
     pub fn update_config(&mut self, config: Config) -> Result<()> {
-        // Only settings that change the gpu-screen-recorder command line require a restart;
-        // theme, hotkeys, autostart etc. must not wipe the replay buffer.
-        let recording_view = |c: &Config| {
-            let mut c = c.clone();
-            let d = Config::default();
-            c.theme_palette = d.theme_palette;
-            c.autostart = d.autostart;
-            c.check_updates = d.check_updates;
-            c.sidebar_width = d.sidebar_width;
-            c.sidebar_collapsed = d.sidebar_collapsed;
-            c.discord_rpc = d.discord_rpc;
-            c.discord_rpc_button = d.discord_rpc_button;
-            c.hotkey_replay = d.hotkey_replay;
-            c.hotkey_replay_mod = d.hotkey_replay_mod;
-            c.hotkey_record = d.hotkey_record;
-            c.hotkey_record_mod = d.hotkey_record_mod;
-            c.game_gpu = d.game_gpu;
-            c.cleanup_enabled = d.cleanup_enabled;
-            c.cleanup_max_gb = d.cleanup_max_gb;
-            c.cleanup_old_enabled = d.cleanup_old_enabled;
-            c.cleanup_old_days = d.cleanup_old_days;
-            c.hotkey_backend = d.hotkey_backend;
-            c.share_allow_ssh_fallback = d.share_allow_ssh_fallback;
-            c.language = d.language;
-            c.first_run_done = d.first_run_done;
-            c.save_sound = d.save_sound;
-            c.save_sound_path = d.save_sound_path.clone();
-            c.save_notification = d.save_notification;
-            c.capture_mode = d.capture_mode;
-            // Per-game settings are applied through `profile` below.
-            c.games = d.games;
-            c.auto_game_profiles = d.auto_game_profiles;
-            // Read when the buffer next starts; switching it alone must not drop the buffer.
-            c.low_memory_guard = d.low_memory_guard;
-            c.cs2_auto_clip = d.cs2_auto_clip;
-            c.cs2_min_kills = d.cs2_min_kills;
-            c.dota_auto_clip = d.dota_auto_clip;
-            c.dota_min_kills = d.dota_min_kills;
-            c.lol_auto_clip = d.lol_auto_clip;
-            c.lol_min_kills = d.lol_min_kills;
-            c.cs2_lead_in = d.cs2_lead_in;
-            c.dota_lead_in = d.dota_lead_in;
-            c.lol_lead_in = d.lol_lead_in;
-            c.hotkey_short = d.hotkey_short;
-            c.hotkey_short_mod = d.hotkey_short_mod;
-            c.short_save_seconds = d.short_save_seconds;
-            c.hotkey_screenshot = d.hotkey_screenshot;
-            c.hotkey_screenshot_mod = d.hotkey_screenshot_mod;
-            c.hotkey_marker = d.hotkey_marker;
-            c.hotkey_marker_mod = d.hotkey_marker_mod;
-            c.extra_hotkeys = d.extra_hotkeys;
-            // The gain is applied live in the mic pipe; only whether the pipe is used matters.
-            c.mic_gain = if !c.noise_suppression && (c.mic_gain - 1.0).abs() >= 0.01 { 2.0 } else { 1.0 };
-            c.audio_offset_ms = d.audio_offset_ms;
-            c.discord_webhook = d.discord_webhook.clone();
-            c.gamepad_hotkey = d.gamepad_hotkey;
-            c.gamepad_buttons = d.gamepad_buttons.clone();
-            c.noise_source = d.noise_source.clone();
-            c.voice_trigger_enabled = d.voice_trigger_enabled;
-            c.voice_sensitivity = d.voice_sensitivity;
-            c.voice_beep = d.voice_beep;
-            c
-        };
-        let needs_restart = recording_view(&self.config) != recording_view(&config);
+        let needs_restart = restarts_buffer(&self.config, &config);
         let mode_changed = self.config.capture_mode != config.capture_mode;
 
         self.config = config;
@@ -1018,6 +1052,10 @@ impl Recorder {
             let base = self.config.save_path.clone();
             std::thread::spawn(move || {
                 for line in BufReader::new(stdout).lines().map_while(|l| l.ok()) {
+                    // A recording prints its file too when it ends; stop_process reports that one.
+                    if mode != RecordingMode::Replay {
+                        continue;
+                    }
                     let p = PathBuf::from(line.trim());
                     let is_video = matches!(
                         p.extension().and_then(|e| e.to_str()),
@@ -1469,9 +1507,7 @@ impl Recorder {
         }
         let pid = self.process.as_ref().map(|c| c.id()).unwrap_or(0);
 
-        let game = game.or_else(|| {
-            crate::hardware::game_detector::detect_current_game(&self.config.games).map(|g| g.name)
-        });
+        let game = game.or_else(|| game_for_save(&self.config, &self.last_game));
         if let Ok(mut g) = self.shared.pending_game.lock() {
             *g = game;
         }
@@ -1562,7 +1598,8 @@ impl Recorder {
     /// Called every few seconds by the daemon with the game that is running (if any).
     /// Starts/stops the buffer in game mode and applies per-game profiles.
     pub fn on_game_tick(&mut self, game: Option<String>) {
-        if game.is_some() {
+        if let Some(g) = &game {
+            self.last_game = Some((g.clone(), Instant::now()));
             self.no_game_ticks = 0;
         } else {
             self.no_game_ticks += 1;
@@ -1616,6 +1653,17 @@ impl Recorder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_capture_settings_restart_the_buffer() {
+        let old = Config::default();
+        let theme = Config { theme_palette: "Retro".into(), ..old.clone() };
+        assert!(!restarts_buffer(&old, &theme));
+        let keyboard = Config { keyboard_hotkeys: true, ..old.clone() };
+        assert!(!restarts_buffer(&old, &keyboard));
+        let longer = Config { replay_seconds: old.replay_seconds * 2, ..old.clone() };
+        assert!(restarts_buffer(&old, &longer));
+    }
 
     #[test]
     fn saved_replay_is_named_after_the_game() {
@@ -1884,6 +1932,23 @@ mod windows {
     pub fn cleanup_orphan() {}
 
     #[allow(dead_code)]
+    /// Whether applying `new` over `old` restarts the capture session (and so empties the
+    /// replay buffer): it reads these only when it starts.
+    pub fn restarts_buffer(old: &Config, new: &Config) -> bool {
+        let (a, b) = (old, new);
+        a.video_codec != b.video_codec
+            || a.audio_output != b.audio_output
+            || a.audio_input != b.audio_input
+            || a.separate_audio_tracks != b.separate_audio_tracks
+            || a.separate_app_audio != b.separate_app_audio
+            || a.separate_apps != b.separate_apps
+            || a.excluded_apps != b.excluded_apps
+            || a.capture_mode != b.capture_mode
+            || (b.is_game_mode() && (a.games != b.games || a.language != b.language))
+    }
+
+    // The "Keep last 15 s" notification buttons use it on Linux; Windows notifications have none.
+    #[allow(dead_code)]
     pub(crate) fn trim_to_last(path: &Path, secs: u32) {
         let duration = crate::clip_index::probe_duration(path);
         if duration <= secs as f64 + 2.0 {
@@ -1898,7 +1963,7 @@ mod windows {
     }
 
     fn notify_async(summary: &str, body: &str) {
-        crate::utils::send_notification(summary, body, "media-record");
+        crate::utils::send_notification(summary, body, &crate::utils::app_icon());
     }
 
     pub struct Recorder {
@@ -1917,6 +1982,7 @@ mod windows {
         moved_ticks: u32,
         capture_target: String,
         current_game: Option<String>,
+        last_game: Option<(String, Instant)>,
         waiting_for_game: bool,
         no_game_ticks: u32,
         profile: Option<GameProfile>,
@@ -1946,6 +2012,7 @@ mod windows {
                 moved_ticks: 0,
                 capture_target: String::new(),
                 current_game: None,
+                last_game: None,
                 waiting_for_game: false,
                 no_game_ticks: 0,
                 profile: None,
@@ -1961,17 +2028,7 @@ mod windows {
         }
 
         pub fn update_config(&mut self, config: Config) -> Result<()> {
-            // The capture session reads these only when it starts.
-            let (a, b) = (&self.config, &config);
-            let needs_restart = a.video_codec != b.video_codec
-                || a.audio_output != b.audio_output
-                || a.audio_input != b.audio_input
-                || a.separate_audio_tracks != b.separate_audio_tracks
-                || a.separate_app_audio != b.separate_app_audio
-                || a.separate_apps != b.separate_apps
-                || a.excluded_apps != b.excluded_apps
-                || a.capture_mode != b.capture_mode
-                || (b.is_game_mode() && (a.games != b.games || a.language != b.language));
+            let needs_restart = restarts_buffer(&self.config, &config);
             self.config = config;
             if needs_restart && self.is_running() {
                 self.restart()?;
@@ -2069,10 +2126,12 @@ mod windows {
                 .unwrap_or(self.config.bitrate_kbps)
                 * 1000;
 
+            // A game profile's resolution wins over the one in Settings > Recording.
             let profile_res = self
                 .profile
                 .as_ref()
-                .and_then(|p| parse_resolution(&p.resolution));
+                .and_then(|p| parse_resolution(&p.resolution))
+                .or_else(|| parse_resolution(&self.config.resolution));
             let (width, height) = if let Some((tw, th)) = profile_res {
                 clamp_resolution_to_monitor(tw, th, monitor_w, monitor_h)
             } else if monitor_h > 1080 {
@@ -2243,7 +2302,9 @@ mod windows {
             let fps = self.config.fps;
             let bitrate = self.config.bitrate_kbps * 1000;
 
-            let (width, height) = if monitor_h > 1080 {
+            let (width, height) = if let Some((tw, th)) = parse_resolution(&self.config.resolution) {
+                clamp_resolution_to_monitor(tw, th, monitor_w, monitor_h)
+            } else if monitor_h > 1080 {
                 crate::recorder_windows::segment::get_cached_downscale(
                     monitor_w,
                     monitor_h,
@@ -2476,8 +2537,7 @@ mod windows {
             if self.mode != RecordingMode::Replay || !self.is_running() {
                 anyhow::bail!("Replay buffer is not running");
             }
-            let game = crate::hardware::game_detector::detect_current_game(&self.config.games)
-                .map(|g| g.name);
+            let game = game_for_save(&self.config, &self.last_game);
             let (tx, rx) = std::sync::mpsc::sync_channel(1);
             let req = SaveRequest {
                 requested_seconds: self.config.replay_seconds,
@@ -2521,10 +2581,7 @@ mod windows {
             if self.mode != RecordingMode::Replay || !self.is_running() {
                 anyhow::bail!("Replay buffer is not running");
             }
-            let game = game.or_else(|| {
-                crate::hardware::game_detector::detect_current_game(&self.config.games)
-                    .map(|g| g.name)
-            });
+            let game = game.or_else(|| game_for_save(&self.config, &self.last_game));
             let (tx, rx) = std::sync::mpsc::sync_channel(1);
             let req = SaveRequest {
                 requested_seconds: seconds,
@@ -2650,7 +2707,8 @@ mod windows {
         }
 
         pub fn on_game_tick(&mut self, game: Option<String>) {
-            if game.is_some() {
+            if let Some(g) = &game {
+                self.last_game = Some((g.clone(), Instant::now()));
                 self.no_game_ticks = 0;
             } else {
                 self.no_game_ticks += 1;

@@ -5,6 +5,9 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+/// The library filter value (in place of a game name) that shows the starred clips.
+pub const FILTER: &str = "\u{0}favorites";
+
 fn file(save_path: &Path) -> PathBuf {
     save_path.join(".thumbnails").join("favorites.json")
 }

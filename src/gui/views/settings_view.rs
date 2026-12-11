@@ -4,7 +4,7 @@ use rfd::FileDialog;
 
 use crate::config::Config;
 use crate::gui::components::dropdown::{m3_dropdown, m3_dropdown_sized};
-use crate::gui::components::motion::{ease_out, hover_t, lerp_color, m3_switch, pulse, FAST, MEDIUM};
+use crate::gui::components::motion::{ease_out, hover_t, lerp_color, m3_switch, pulse, spring_rect, FAST, MEDIUM};
 use crate::hotkeys::HotkeyEvent;
 use crate::hardware::audio::AudioDevice;
 use crate::hardware::gpu::GpuDevice;
@@ -35,6 +35,25 @@ pub struct SettingsHardwareContext<'a> {
     pub status: Option<&'a ipc::StatusResponse>,
 }
 
+/// Splits items of the given widths into rows no wider than `width`.
+fn wrap_rows(widths: &[f32], width: f32, gap: f32) -> Vec<Vec<usize>> {
+    let mut rows: Vec<Vec<usize>> = Vec::new();
+    let mut used = 0.0;
+    for (idx, w) in widths.iter().enumerate() {
+        match rows.last_mut() {
+            Some(row) if used + gap + w <= width => {
+                row.push(idx);
+                used += gap + w;
+            }
+            _ => {
+                rows.push(vec![idx]);
+                used = *w;
+            }
+        }
+    }
+    rows
+}
+
 pub fn render_settings(
     config: &mut Config,
     hardware: SettingsHardwareContext<'_>,
@@ -45,19 +64,28 @@ pub fn render_settings(
     ui: &mut egui::Ui,
     on_command: impl Fn(ipc::Command),
 ) {
-    let initial_config = config.clone();
-
     m3_page_header(
         ui,
         theme,
         t("Settings"),
         t("Tune hardware encoders, custom replay buffer durations, audio channels and autostart"),
         |ui| {
-            if m3_filled_button_sized(ui, theme, t("Save & Apply"), Vec2::new(140.0, 36.0)).clicked() {
-                save_and_reload(config, &on_command, status_banner);
+            let prev_mode = config.advanced_settings;
+            crate::gui::components::segmented::segmented(
+                ui,
+                theme,
+                "settings_mode",
+                &mut config.advanced_settings,
+                &[(false, t("Basic")), (true, t("Advanced"))],
+                96.0,
+            );
+            if config.advanced_settings != prev_mode {
+                let _ = config.save();
             }
         },
     );
+
+    let initial_config = config.clone();
 
     if let Some((msg, time)) = status_banner {
         if time.elapsed().as_secs() < 4 {
@@ -80,115 +108,161 @@ pub fn render_settings(
         }
     }
 
+    let running = hardware.status.is_some_and(|s| s.recording);
     let tab_id = egui::Id::new("m3_settings_tab_idx");
     let mut current_tab: usize = ui.data_mut(|d| d.get_temp(tab_id).unwrap_or(0));
 
-    let tabs = [
-        (IconKind::Video, "Recording"),
-        (IconKind::Gamepad, "Games"),
-        (IconKind::Audio, "Audio"),
-        (IconKind::Keyboard, "Hotkeys"),
-        (IconKind::Gear, "Services"),
-        (IconKind::Palette, "Appearance"),
-        (IconKind::Update, "Updates"),
-        (IconKind::Chip, "Advanced"),
-    ];
+    if config.advanced_settings {
+        let tabs = [
+            (IconKind::Video, "Recording"),
+            (IconKind::Gamepad, "Games"),
+            (IconKind::Audio, "Audio"),
+            (IconKind::Keyboard, "Hotkeys"),
+            (IconKind::Gear, "Services"),
+            (IconKind::Palette, "Appearance"),
+            (IconKind::Update, "Updates"),
+            (IconKind::Chip, "Advanced"),
+        ];
 
-    egui::Frame::none()
-        .fill(theme.surface_container_low)
-        .stroke(Stroke::new(1.0_f32, theme.outline_variant))
-        .rounding(M3Shapes::LARGE)
-        .inner_margin(Margin::same(6.0))
-        .show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                ui.spacing_mut().item_spacing.y = 4.0;
-                for (idx, (icon_kind, title)) in tabs.iter().enumerate() {
-                    let is_active = current_tab == idx;
-                    let (bg, fg, border) = if is_active {
-                        (
-                            theme.primary_container,
-                            theme.on_primary_container,
-                            Stroke::new(1.0_f32, theme.primary),
-                        )
-                    } else {
-                        (
-                            theme.surface_container,
-                            theme.on_surface_variant,
-                            Stroke::NONE,
-                        )
-                    };
+        egui::Frame::none()
+            .fill(theme.surface_container_low)
+            .stroke(Stroke::new(1.0_f32, theme.outline_variant))
+            .rounding(M3Shapes::LARGE)
+            .inner_margin(Margin::same(6.0))
+            .show(ui, |ui| {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
+                    let hover_slot = ui.painter().add(egui::Shape::Noop);
+                    let pill_slot = ui.painter().add(egui::Shape::Noop);
+                    let mut hover_shapes = Vec::new();
+                    let mut active_rect = None;
 
-                    let resp = egui::Frame::none()
-                        .fill(bg)
-                        .stroke(border)
-                        .rounding(M3Shapes::FULL)
-                        .inner_margin(Margin::symmetric(14.0, 8.0))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                m3_vector_icon(ui, *icon_kind, 15.0, fg);
-                                ui.add_space(5.0);
-                                ui.label(RichText::new(t(title)).size(13.0).strong().color(fg));
-                            });
+                    // Tabs that don't fit go on the next row, so a narrow window never pushes
+                    // the page wider than itself. Widths are the ones drawn last frame.
+                    let widths_id = tab_id.with("widths");
+                    let mut widths: Vec<f32> = ui
+                        .data(|d| d.get_temp(widths_id))
+                        .filter(|w: &Vec<f32>| w.len() == tabs.len())
+                        .unwrap_or_else(|| tabs.iter().map(|(_, title)| 52.0 + 8.0 * t(title).chars().count() as f32).collect());
+                    let rows = wrap_rows(&widths, ui.available_width(), ui.spacing().item_spacing.x);
+
+                    for row in rows {
+                        ui.horizontal(|ui| {
+                            for idx in row {
+                                let (icon_kind, title) = &tabs[idx];
+                                let active = ui.ctx().animate_bool_with_time(tab_id.with(idx), current_tab == idx, MEDIUM);
+                                let fg = lerp_color(theme.on_surface_variant, theme.on_primary_container, active);
+
+                                let resp = egui::Frame::none()
+                                    .rounding(M3Shapes::FULL)
+                                    .inner_margin(Margin::symmetric(14.0, 8.0))
+                                    .show(ui, |ui| {
+                                        ui.horizontal(|ui| {
+                                            m3_vector_icon(ui, *icon_kind, 15.0, fg);
+                                            ui.add_space(5.0);
+                                            ui.label(RichText::new(t(title)).size(13.0).strong().color(fg));
+                                        });
+                                    });
+
+                                let click_resp = resp.response.interact(egui::Sense::click());
+                                widths[idx] = click_resp.rect.width();
+                                if click_resp.clicked() {
+                                    current_tab = idx;
+                                    ui.data_mut(|d| d.insert_temp(tab_id, idx));
+                                }
+                                if current_tab == idx {
+                                    active_rect = Some(click_resp.rect);
+                                }
+                                let hover = ease_out(ui.ctx().animate_bool_with_time(
+                                    tab_id.with(("hover", idx)),
+                                    click_resp.hovered() && current_tab != idx,
+                                    FAST,
+                                ));
+                                if hover > 0.0 {
+                                    hover_shapes.push(egui::Shape::rect_filled(
+                                        click_resp.rect,
+                                        M3Shapes::FULL,
+                                        theme.surface_container.gamma_multiply(hover),
+                                    ));
+                                }
+                            }
                         });
-
-                    if resp.response.interact(egui::Sense::click()).clicked() {
-                        current_tab = idx;
-                        ui.data_mut(|d| d.insert_temp(tab_id, idx));
                     }
-                }
-            });
-        });
+                    ui.data_mut(|d| d.insert_temp(widths_id, widths));
 
-    ui.add_space(16.0);
+                    if !hover_shapes.is_empty() {
+                        ui.painter().set(hover_slot, egui::Shape::Vec(hover_shapes));
+                    }
+                    if let Some(target) = active_rect {
+                        // Kept inside the bar, so a far jump squashes against its end.
+                        let pill = spring_rect(ui.ctx(), tab_id.with("pill"), target).intersect(ui.min_rect());
+                        ui.painter().set(
+                            pill_slot,
+                            egui::Shape::Rect(egui::epaint::RectShape::new(
+                                pill,
+                                M3Shapes::FULL,
+                                theme.primary_container,
+                                Stroke::new(1.0_f32, theme.primary),
+                            )),
+                        );
+                    }
+                });
+            });
+
+        ui.add_space(16.0);
+    }
 
     egui::ScrollArea::vertical()
         .auto_shrink([false; 2])
         .show(ui, |ui| {
-            match current_tab {
-                0 => {
-                    capture::render_quality_and_buffer(ui, theme, config, hardware.available_monitors);
-                    if !cfg!(windows) {
+            if config.advanced_settings {
+                match current_tab {
+                    0 => {
+                        capture::render_quality_and_buffer(ui, theme, config, hardware.available_monitors);
+                        if !cfg!(windows) {
+                            ui.add_space(14.0);
+                            capture::render_hdr(ui, theme, config);
+                        }
                         ui.add_space(14.0);
-                        capture::render_hdr(ui, theme, config);
-                    }
-                    ui.add_space(14.0);
-                    render_recording_tab(ui, theme, config, hardware);
-                    ui.add_space(14.0);
-                    capture::render_save_behavior(ui, theme, config);
-                }
-                1 => crate::gui::views::games_view::render_games_tab(ui, theme, config, hardware.status),
-                2 => {
-                    let status = hardware.status;
-                    render_audio_tab(ui, theme, config, hardware);
-                    if !cfg!(windows) {
+                        render_recording_tab(ui, theme, config, hardware);
                         ui.add_space(14.0);
-                        capture::render_audio_tracks(ui, theme, config);
+                        capture::render_save_behavior(ui, theme, config);
                     }
-                    ui.add_space(14.0);
-                    crate::gui::views::sync_view::render_audio_sync(ui, theme, config, status);
+                    1 => crate::gui::views::games_view::render_games_tab(ui, theme, config, hardware.status),
+                    2 => {
+                        let status = hardware.status;
+                        render_audio_tab(ui, theme, config, hardware);
+                        if !cfg!(windows) {
+                            ui.add_space(14.0);
+                            capture::render_audio_tracks(ui, theme, config);
+                        }
+                        ui.add_space(14.0);
+                        crate::gui::views::sync_view::render_audio_sync(ui, theme, config, status);
+                    }
+                    3 => {
+                        render_hotkeys_tab(ui, theme, config, binding_hotkey);
+                        ui.add_space(14.0);
+                        render_voice_trigger_card(ui, theme, config);
+                    }
+                    4 => {
+                        render_services_tab(ui, theme, config);
+                        ui.add_space(14.0);
+                        capture::render_storage_limit(ui, theme, config);
+                        ui.add_space(14.0);
+                        capture::render_discord(ui, theme, config);
+                        ui.add_space(14.0);
+                        render_streamable(ui, theme);
+                    }
+                    5 => {
+                        capture::render_language(ui, theme, config);
+                        ui.add_space(14.0);
+                        render_appearance_tab(ui, theme, palette_kind);
+                    }
+                    6 => render_updates_tab(ui, theme, config),
+                    _ => render_advanced_tab(ui, theme, config, hardware),
                 }
-                3 => {
-                    render_hotkeys_tab(ui, theme, config, binding_hotkey);
-                    ui.add_space(14.0);
-                    render_voice_trigger_card(ui, theme, config);
-                }
-                4 => {
-                    render_services_tab(ui, theme, config);
-                    ui.add_space(14.0);
-                    capture::render_storage_limit(ui, theme, config);
-                    ui.add_space(14.0);
-                    capture::render_discord(ui, theme, config);
-                    ui.add_space(14.0);
-                    render_streamable(ui, theme);
-                }
-                5 => {
-                    capture::render_language(ui, theme, config);
-                    ui.add_space(14.0);
-                    render_appearance_tab(ui, theme, palette_kind);
-                }
-                6 => render_updates_tab(ui, theme, config),
-                _ => render_advanced_tab(ui, theme, config, hardware),
+            } else {
+                render_basic_page(ui, theme, config, hardware, binding_hotkey);
             }
             let palette_name = format!("{:?}", palette_kind);
             if config.theme_palette != palette_name {
@@ -196,20 +270,6 @@ pub fn render_settings(
             }
 
             ui.add_space(24.0);
-
-            ui.vertical_centered(|ui| {
-                if m3_filled_button_sized(
-                    ui,
-                    theme,
-                    t("Save Settings & Reload Engine"),
-                    Vec2::new(300.0, 44.0),
-                )
-                .clicked()
-                {
-                    save_and_reload(config, &on_command, status_banner);
-                }
-                ui.add_space(20.0);
-            });
         });
 
     // Debounced autosave: applying a change restarts the recorder, so wait until the user
@@ -223,17 +283,123 @@ pub fn render_settings(
         let pointer_down = ui.input(|i| i.pointer.any_down());
         if now - changed_at > 0.8 && !pointer_down {
             ui.data_mut(|d| d.remove::<f64>(pending_id));
-            let _ = config.save();
-            Config::sync_autostart(config.autostart);
-            on_command(ipc::Command::ReloadConfig);
-            *status_banner = Some((
-                t("Settings saved & applied").into(),
-                std::time::Instant::now(),
-            ));
+            if apply_settings(ui.ctx(), config, running, &on_command) {
+                *status_banner = Some((
+                    t("Settings saved & applied").into(),
+                    std::time::Instant::now(),
+                ));
+            }
         } else {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
         }
     }
+}
+
+fn render_basic_page(
+    ui: &mut egui::Ui,
+    theme: &MonetTheme,
+    config: &mut Config,
+    hardware: SettingsHardwareContext<'_>,
+    binding_hotkey: &mut Option<HotkeyEvent>,
+) {
+    capture::render_quality_and_buffer(ui, theme, config, hardware.available_monitors);
+    ui.add_space(14.0);
+
+    m3_section_card(
+        ui,
+        theme,
+        Some(IconKind::Timer),
+        t("Essentials"),
+        Some(t("The settings most people need.")),
+        |ui| {
+            m3_setting_row(
+                ui,
+                theme,
+                t("Replay length"),
+                t("How much of the last moments a save keeps."),
+                |ui| {
+                    let options = [(30u32, "30 s"), (60, "1 min"), (120, "2 min"), (300, "5 min")];
+                    crate::gui::components::segmented::segmented(
+                        ui,
+                        theme,
+                        "basic_replay_seconds",
+                        &mut config.replay_seconds,
+                        &options,
+                        62.0,
+                    );
+                },
+            );
+
+            ui.separator();
+
+            m3_setting_row(
+                ui,
+                theme,
+                t("Record my microphone"),
+                t("Your voice goes into the clips."),
+                |ui| {
+                    let mut mic_on = !config.audio_input.eq_ignore_ascii_case("none");
+                    if m3_switch(ui, theme, &mut mic_on).changed() {
+                        config.audio_input = if mic_on { String::new() } else { "None".into() };
+                    }
+                },
+            );
+
+            ui.separator();
+
+            clips_folder_row(ui, theme, config);
+
+            ui.separator();
+
+            autostart_row(ui, theme, config);
+        },
+    );
+    ui.add_space(14.0);
+
+    m3_section_card(
+        ui,
+        theme,
+        Some(IconKind::Keyboard),
+        t("Shortcuts"),
+        None,
+        |ui| {
+            hotkey_error_banner(ui, theme);
+            hotkey_row(
+                ui,
+                theme,
+                config,
+                binding_hotkey,
+                HotkeyEvent::SaveReplay,
+                t("Save Instant Replay Buffer"),
+                t("Saves recent gameplay buffer to your clips library directory"),
+            );
+            ui.separator();
+            hotkey_row(
+                ui,
+                theme,
+                config,
+                binding_hotkey,
+                HotkeyEvent::ToggleRecord,
+                t("Toggle Manual Recording"),
+                t("Starts or stops manual continuous gameplay video capture"),
+            );
+        },
+    );
+    ui.add_space(14.0);
+
+    capture::render_save_behavior(ui, theme, config);
+    ui.add_space(14.0);
+
+    capture::render_language(ui, theme, config);
+    ui.add_space(14.0);
+
+    ui.vertical_centered(|ui| {
+        ui.label(
+            RichText::new(t("Encoders, audio tracks, games, services and more are in Advanced."))
+                .size(12.5)
+                .color(theme.on_surface_variant),
+        );
+    });
 }
 
 fn render_recording_tab(
@@ -634,6 +800,29 @@ fn render_recording_tab(
                 t("Drag slider or type custom FPS (up to 500 FPS)"),
                 |ui| {
                     m3_fps_slider_input(ui, theme, &mut config.fps);
+                },
+            );
+
+            ui.separator();
+
+            m3_setting_row(
+                ui,
+                theme,
+                t("Resolution"),
+                t("Record at a lower resolution to save space and load. Native records the monitor as it is."),
+                |ui| {
+                    const SIZES: &[&str] = &["3840x2160", "2560x1440", "1920x1080", "1600x900", "1280x720"];
+                    let current = if config.resolution.is_empty() || config.resolution == "Native" {
+                        t("Native").to_string()
+                    } else {
+                        config.resolution.clone()
+                    };
+                    m3_dropdown(ui, theme, "resolution_selector", current, 320.0, |ui| {
+                        ui.selectable_value(&mut config.resolution, "Native".into(), t("Native"));
+                        for size in SIZES {
+                            ui.selectable_value(&mut config.resolution, size.to_string(), *size);
+                        }
+                    });
                 },
             );
 
@@ -1172,6 +1361,39 @@ fn render_app_adder(
 }
 
 
+fn hotkey_error_banner(ui: &mut egui::Ui, theme: &MonetTheme) {
+    if let Some(err) = crate::hotkeys::last_hotkey_error() {
+        egui::Frame::none()
+            .fill(theme.error_container)
+            .rounding(M3Shapes::MEDIUM)
+            .inner_margin(Margin::symmetric(16.0, 10.0))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    m3_vector_icon(ui, IconKind::Warning, 16.0, theme.error);
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(&err).color(theme.on_error_container).size(13.0));
+                });
+            });
+        ui.add_space(8.0);
+    }
+}
+
+fn clips_folder_row(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut Config) {
+    let save_path_str = config.save_path.to_string_lossy().to_string();
+    m3_setting_row(ui, theme, t("Clips Storage Folder"), &save_path_str, |ui| {
+        let picking = crate::gui::file_pick::is_open("save_path");
+        if ui.add_enabled_ui(!picking, |ui| m3_outlined_button(ui, theme, t("Browse..."))).inner.clicked() {
+            let start = config.save_path.clone();
+            crate::gui::file_pick::open(ui.ctx(), "save_path", move || {
+                FileDialog::new().set_title(t("Choose where clips are saved")).set_directory(start).pick_folder()
+            });
+        }
+        if let Some(path) = crate::gui::file_pick::take("save_path") {
+            config.save_path = path;
+        }
+    });
+}
+
 fn render_hotkeys_tab(
     ui: &mut egui::Ui,
     theme: &MonetTheme,
@@ -1185,20 +1407,7 @@ fn render_hotkeys_tab(
         t("Global Shortcuts & Keybindings"),
         Some(t("Assign global hotkeys to save replays or toggle continuous recording")),
         |ui| {
-            if let Some(err) = crate::hotkeys::last_hotkey_error() {
-                egui::Frame::none()
-                    .fill(theme.error_container)
-                    .rounding(M3Shapes::MEDIUM)
-                    .inner_margin(Margin::symmetric(16.0, 10.0))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            m3_vector_icon(ui, IconKind::Warning, 16.0, theme.error);
-                            ui.add_space(6.0);
-                            ui.label(RichText::new(&err).color(theme.on_error_container).size(13.0));
-                        });
-                    });
-                ui.add_space(8.0);
-            }
+            hotkey_error_banner(ui, theme);
             hotkey_row(ui, theme, config, binding_hotkey, HotkeyEvent::SaveReplay,
                 t("Save Instant Replay Buffer"), t("Saves recent gameplay buffer to your clips library directory"));
             ui.separator();
@@ -1252,19 +1461,7 @@ fn render_hotkeys_tab(
 
             ui.separator();
 
-            let save_path_str = config.save_path.to_string_lossy().to_string();
-            m3_setting_row(ui, theme, t("Clips Storage Folder"), &save_path_str, |ui| {
-                let picking = crate::gui::file_pick::is_open("save_path");
-                if ui.add_enabled_ui(!picking, |ui| m3_outlined_button(ui, theme, t("Browse..."))).inner.clicked() {
-                    let start = config.save_path.clone();
-                    crate::gui::file_pick::open(ui.ctx(), "save_path", move || {
-                        FileDialog::new().set_title(t("Choose where clips are saved")).set_directory(start).pick_folder()
-                    });
-                }
-                if let Some(path) = crate::gui::file_pick::take("save_path") {
-                    config.save_path = path;
-                }
-            });
+            clips_folder_row(ui, theme, config);
         },
     );
 }
@@ -1940,7 +2137,7 @@ fn hotkey_row(
     });
 }
 
-fn render_services_tab(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut Config) {
+fn autostart_row(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut Config) {
     let (title, desc) = if cfg!(windows) {
         (
             t("Start Lapse when Windows starts"),
@@ -1953,6 +2150,17 @@ fn render_services_tab(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut Confi
         )
     };
 
+    m3_setting_row(ui, theme, title, desc, |ui| {
+        let mut autostart = config.autostart;
+        if m3_switch(ui, theme, &mut autostart).changed() {
+            config.autostart = autostart;
+            Config::sync_autostart(autostart);
+            crate::gui::platform::sync_autostart_windows(autostart);
+        }
+    });
+}
+
+fn render_services_tab(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut Config) {
     m3_section_card(
         ui,
         theme,
@@ -1964,21 +2172,7 @@ fn render_services_tab(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut Confi
             Some(t("Run Lapse in the background when you log in"))
         },
         |ui| {
-            m3_setting_row(
-                ui,
-                theme,
-                title,
-                desc,
-                |ui| {
-                    let mut autostart = config.autostart;
-                    if m3_switch(ui, theme, &mut autostart).changed() {
-                        config.autostart = autostart;
-                        Config::sync_autostart(autostart);
-                        crate::gui::platform::sync_autostart_windows(autostart);
-                    }
-                },
-            );
-
+            autostart_row(ui, theme, config);
         },
     );
 }
@@ -2267,19 +2461,95 @@ fn render_updates_tab(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut Config
 }
 
 
-fn save_and_reload(
-    config: &Config,
-    on_command: &impl Fn(ipc::Command),
-    status_banner: &mut Option<(String, std::time::Instant)>,
-) {
+fn restart_prompt_id() -> egui::Id {
+    egui::Id::new("lapse_restart_prompt")
+}
+
+/// Saves `config` and has the daemon apply it, unless that would restart a running
+/// recorder and so empty the replay buffer: then it asks first (`render_restart_prompt`)
+/// and returns false.
+pub fn apply_settings(ctx: &egui::Context, config: &Config, running: bool, on_command: &impl Fn(ipc::Command)) -> bool {
+    if ctx.data(|d| d.get_temp::<Config>(restart_prompt_id()).is_some()) {
+        return false;
+    }
+    let saved = Config::load().unwrap_or_default();
+    if running && crate::recorder::restarts_buffer(&saved, config) {
+        ctx.data_mut(|d| d.insert_temp(restart_prompt_id(), saved));
+        return false;
+    }
     let _ = config.save();
     Config::sync_autostart(config.autostart);
     crate::gui::platform::sync_autostart_windows(config.autostart);
     on_command(ipc::Command::ReloadConfig);
-    *status_banner = Some((
-        "Settings successfully applied to engine!".into(),
-        std::time::Instant::now(),
-    ));
+    true
+}
+
+/// "Restart the replay buffer?" for a change `apply_settings` held back. Applying saves
+/// and restarts; keeping the old setting puts the saved config back.
+pub fn render_restart_prompt(ctx: &egui::Context, theme: &MonetTheme, config: &mut Config, on_command: &impl Fn(ipc::Command)) {
+    let Some(saved) = ctx.data(|d| d.get_temp::<Config>(restart_prompt_id())) else { return };
+    let screen = ctx.screen_rect();
+    let mut answer = None;
+
+    egui::Area::new(restart_prompt_id().with("scrim"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(screen.min)
+        .interactable(true)
+        .show(ctx, |ui| {
+            let (r, _) = ui.allocate_exact_size(screen.size(), egui::Sense::click());
+            ui.painter().rect_filled(r, 0.0, egui::Color32::from_black_alpha(150));
+        });
+
+    let width = 420.0_f32.min(screen.width() - 32.0);
+    egui::Area::new(restart_prompt_id().with("dialog"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(egui::pos2(screen.center().x - width / 2.0, screen.center().y - 110.0))
+        .show(ctx, |ui| {
+            egui::Frame::none()
+                .fill(theme.surface_container_high)
+                .stroke(Stroke::new(1.0_f32, theme.outline_variant))
+                .rounding(M3Shapes::LARGE)
+                .inner_margin(Margin::same(20.0))
+                .show(ui, |ui| {
+                    ui.set_width(width - 40.0);
+                    ui.horizontal(|ui| {
+                        m3_vector_icon(ui, IconKind::Warning, 18.0, theme.primary);
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(t("Restart the replay buffer?")).size(17.0).strong().color(theme.on_surface));
+                    });
+                    ui.add_space(10.0);
+                    ui.label(
+                        RichText::new(t("This change takes effect when recording restarts, so the replay buffer starts empty again. Save a clip first if you need what it holds now."))
+                            .size(13.0)
+                            .color(theme.on_surface_variant),
+                    );
+                    ui.add_space(16.0);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if m3_filled_button_sized(ui, theme, t("Restart and apply"), Vec2::new(170.0, 36.0)).clicked() {
+                            answer = Some(true);
+                        }
+                        ui.add_space(8.0);
+                        if m3_outlined_button(ui, theme, t("Keep the old setting")).clicked() {
+                            answer = Some(false);
+                        }
+                    });
+                });
+        });
+
+    match answer {
+        Some(true) => {
+            ctx.data_mut(|d| d.remove::<Config>(restart_prompt_id()));
+            let _ = config.save();
+            Config::sync_autostart(config.autostart);
+            crate::gui::platform::sync_autostart_windows(config.autostart);
+            on_command(ipc::Command::ReloadConfig);
+        }
+        Some(false) => {
+            ctx.data_mut(|d| d.remove::<Config>(restart_prompt_id()));
+            *config = saved;
+        }
+        None => {}
+    }
 }
 
 /// Tells the daemon to re-read the config without blocking the frame (it may take

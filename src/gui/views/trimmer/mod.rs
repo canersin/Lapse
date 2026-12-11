@@ -574,7 +574,7 @@ fn selection(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) -> 
                 draw_vector_icon(ui.painter(), r.center(), 17.0, IconKind::Scissors, theme.primary);
                 centered_label(ui, RichText::new(t("Selection")).size(13.5).strong().color(theme.on_surface), ROW)
                     .on_hover_text(t("Tip: drag the purple handles on the timeline. Keys: Space play, , . frame step, I / O set start and end."));
-                centered_label(ui, RichText::new(format!("{:.1} s", len.as_secs_f32())).size(13.5).strong().color(theme.primary), ROW);
+                centered_label(ui, RichText::new(format_time(len)).size(13.5).strong().color(theme.primary), ROW);
                 ui.add_space(10.0);
 
                 centered_label(ui, RichText::new(t("Start")).size(12.5).color(theme.on_surface_variant), ROW);

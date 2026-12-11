@@ -58,14 +58,6 @@ pub fn get_json(url: &str, query: &[(&str, &str)], timeout_secs: u64) -> Result<
     serde_json::from_str(&text).map_err(|e| Error::Network(e.to_string()))
 }
 
-/// POST with a JSON body.
-pub fn post_json(url: &str, body: &serde_json::Value, timeout_secs: u64) -> Result<(), Error> {
-    agent(timeout_secs)
-        .post(url)
-        .set("Content-Type", "application/json")
-        .send_string(&body.to_string())?;
-    Ok(())
-}
 
 /// POSTs an empty body with HTTP Basic auth, returning the HTTP status code (Ok(code) for any
 /// HTTP response including 4xx/5xx, Err only for network errors).

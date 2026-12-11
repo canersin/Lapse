@@ -23,6 +23,7 @@ pub fn render_nav_rail(
     is_installed: bool,
     waiting_for_game: bool,
     clip_count: usize,
+    favorite_count: usize,
     game_counts: &[(String, usize)],
     selected_game_filter: &mut Option<String>,
     collapsed: bool,
@@ -230,13 +231,7 @@ pub fn render_nav_rail(
 
                     let is_all_selected = selected_game_filter.is_none();
                     let (rect, resp) = ui.allocate_exact_size(Vec2::new(row_width, 30.0), egui::Sense::click());
-                    let (bg, fg) = if is_all_selected {
-                        (theme.surface_container_high, theme.on_surface)
-                    } else if resp.hovered() {
-                        (theme.surface_container, theme.on_surface)
-                    } else {
-                        (Color32::TRANSPARENT, theme.on_surface_variant)
-                    };
+                    let (bg, fg) = playlist_colors(ui, theme, &resp, is_all_selected, (theme.surface_container_high, theme.on_surface));
                     ui.painter().rect_filled(rect, M3Shapes::FULL, bg);
                     ui.painter().circle_filled(egui::pos2(rect.min.x + 14.0, rect.center().y), 3.5, theme.primary);
                     ui.painter().text(egui::pos2(rect.min.x + 26.0, rect.center().y), Align2::LEFT_CENTER, t("All Replays"), FontId::proportional(12.0), fg);
@@ -249,16 +244,25 @@ pub fn render_nav_rail(
 
                     ui.add_space(2.0);
 
+                    let is_fav_selected = selected_game_filter.as_deref() == Some(crate::favorites::FILTER);
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(row_width, 30.0), egui::Sense::click());
+                    let (bg, fg) = playlist_colors(ui, theme, &resp, is_fav_selected, (theme.surface_container_highest, theme.primary));
+                    ui.painter().rect_filled(rect, M3Shapes::FULL, bg);
+                    draw_vector_icon(ui.painter(), egui::pos2(rect.min.x + 14.0, rect.center().y), 11.0, IconKind::StarFilled, theme.primary);
+                    ui.painter().text(egui::pos2(rect.min.x + 26.0, rect.center().y), Align2::LEFT_CENTER, t("Favorites"), FontId::proportional(12.0), fg);
+                    ui.painter().text(egui::pos2(rect.max.x - 12.0, rect.center().y), Align2::RIGHT_CENTER, favorite_count.to_string(), FontId::proportional(10.5), theme.outline);
+                    if resp.clicked() {
+                        *selected_game_filter = Some(crate::favorites::FILTER.to_string());
+                        *active_tab = NavigationTab::Library;
+                        on_navigate(NavigationTab::Library);
+                    }
+
+                    ui.add_space(2.0);
+
                     for (game, count) in game_counts {
                         let is_game_selected = selected_game_filter.as_ref() == Some(game);
                         let (rect, resp) = ui.allocate_exact_size(Vec2::new(row_width, 30.0), egui::Sense::click());
-                        let (bg, fg) = if is_game_selected {
-                            (theme.surface_container_highest, theme.primary)
-                        } else if resp.hovered() {
-                            (theme.surface_container, theme.on_surface)
-                        } else {
-                            (Color32::TRANSPARENT, theme.on_surface_variant)
-                        };
+                        let (bg, fg) = playlist_colors(ui, theme, &resp, is_game_selected, (theme.surface_container_highest, theme.primary));
                         ui.painter().rect_filled(rect, M3Shapes::FULL, bg);
 
                         let dot_color = match game.to_lowercase().as_str() {
@@ -326,6 +330,16 @@ pub fn render_nav_rail(
             ui.add_space(14.0);
         });
     toggled
+}
+
+/// A playlist row's (background, text) colours, fading between idle, hovered and
+/// `selected` instead of jumping when the playlist changes.
+fn playlist_colors(ui: &egui::Ui, theme: &MonetTheme, resp: &egui::Response, is_selected: bool, selected: (Color32, Color32)) -> (Color32, Color32) {
+    let sel = ui.ctx().animate_bool_with_time(resp.id.with("selected"), is_selected, MEDIUM);
+    let hover = hover_t(ui, resp);
+    let idle_bg = lerp_color(Color32::TRANSPARENT, theme.surface_container, hover);
+    let idle_fg = lerp_color(theme.on_surface_variant, theme.on_surface, hover);
+    (lerp_color(idle_bg, selected.0, sel), lerp_color(idle_fg, selected.1, sel))
 }
 
 /// The collapse/expand button in the sidebar's top-left corner.

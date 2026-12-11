@@ -209,7 +209,6 @@ pub fn tr_any(en: &str) -> &str {
 }
 
 /// `en` in the given language, for the daemon, which doesn't set a current one.
-#[cfg_attr(not(windows), allow(dead_code))]
 pub fn tr_in(code: &str, en: &'static str) -> &'static str {
     let state = get_state();
     let idx = state.languages.iter().position(|l| l.code == code).unwrap_or(0);
@@ -219,6 +218,12 @@ pub fn tr_in(code: &str, en: &'static str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tray_menu_follows_the_picked_language() {
+        assert_eq!(tr_in("tr", "Quit Lapse"), "Lapse'ten çık");
+        assert_eq!(tr_in("en", "Quit Lapse"), "Quit Lapse");
+    }
 
     fn lookup(en: &str) -> Option<&'static str> {
         let state = get_state();

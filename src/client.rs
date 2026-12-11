@@ -35,10 +35,10 @@ pub fn run_gui_client() -> anyhow::Result<()> {
         prev_hook(info);
     }));
 
-    if crate::gui::single_instance::raise_existing() {
+    let Some(instance) = crate::gui::single_instance::acquire() else {
         println!("Lapse is already open; brought its window to the front.");
         return Ok(());
-    }
+    };
     #[cfg(windows)]
     if !crate::ipc::daemon_alive() {
         if let Ok(exe) = std::env::current_exe() {
@@ -88,6 +88,7 @@ pub fn run_gui_client() -> anyhow::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Lapse - Replay Studio")
+            .with_decorations(!crate::gui::components::title_bar::wanted())
             // Wayland app id and X11 WM_CLASS: docks and task bars find the desktop file
             // by it (lapse.desktop, or io.github.canersin.Lapse.desktop in the Flatpak).
             .with_app_id(std::env::var("FLATPAK_ID").unwrap_or_else(|_| "lapse".into()))
@@ -104,7 +105,7 @@ pub fn run_gui_client() -> anyhow::Result<()> {
         options,
         Box::new(move |cc| {
             egui_extras::install_image_loaders(&cc.egui_ctx);
-            Box::new(gui::LapseApp::new(cc, config))
+            Box::new(gui::LapseApp::new(cc, config, instance))
         }),
     )
     .map_err(|e| anyhow::anyhow!("Eframe error: {}", e))

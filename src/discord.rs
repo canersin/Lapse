@@ -108,14 +108,4 @@ pub fn send_or_shrink(path: PathBuf, webhook: String, duration_secs: f64) {
     });
 }
 
-/// Posts a text message (e.g. a share link; Discord shows the video player from it).
-pub fn post_message(webhook: &str, content: &str) -> Result<(), String> {
-    if !is_webhook(webhook) {
-        return Err("the webhook link doesn't look like a Discord webhook".into());
-    }
-    crate::http::post_json(webhook.trim(), &serde_json::json!({ "content": content }), 30).map_err(|e| match e {
-        crate::http::Error::Status(code) => format!("Discord answered {}", code),
-        e => e.to_string(),
-    })
-}
 

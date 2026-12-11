@@ -12,8 +12,8 @@ use crate::hardware::gpu::{get_gpus, GpuDevice};
 use crate::hardware::monitor::{get_monitors, MonitorDevice};
 use crate::ipc;
 
-use super::components::{render_nav_rail, RAIL_COLLAPSED_WIDTH};
-use super::components::motion::{ease_out, page_fade_in, ToastKind, Toasts, MEDIUM};
+use super::components::{render_nav_rail, title_bar, RAIL_COLLAPSED_WIDTH};
+use super::components::motion::{ease_out, ToastKind, Toasts, MEDIUM};
 use super::state::{GuiState, NavigationTab};
 use super::theme::{apply_theme, M3Shapes, MonetPaletteKind, MonetTheme};
 use super::views::about_view::render_about;
@@ -21,6 +21,7 @@ use super::views::home_view::render_home;
 use super::views::hotkey_view::{bind_hotkey, handle_hotkey_binding};
 use super::views::library_view::{render_library, ClipMetadata};
 use super::views::player_view::{render_fullscreen, render_player, PlayerState};
+use super::background_exports::Opened;
 use super::views::settings_view::{render_settings, SettingsHardwareContext};
 
 /// ~144 frames a second at most.
@@ -54,8 +55,16 @@ pub struct LapseApp {
     requests: Arc<crate::gui::single_instance::Requests>,
     pub shared_status: Arc<Mutex<Option<ipc::StatusResponse>>>,
     pub toasts: Toasts,
+    /// Exports still running after their trimmer closed.
+    background_exports: crate::gui::background_exports::BackgroundExports,
     pub daemon_seen: bool,
     pub config_error_dismissed: bool,
+    konami_progress: usize,
+    /// The last letters typed anywhere in the window, for the "hidden king" egg.
+    typed_tail: String,
+    palette_before_retro: Option<MonetPaletteKind>,
+    /// Whether Lapse draws its own GNOME-style title bar instead of a system frame.
+    own_title_bar: bool,
 }
 
 static IPC_SENDER: std::sync::OnceLock<Mutex<Sender<ipc::Command>>> = std::sync::OnceLock::new();
@@ -106,7 +115,7 @@ pub fn dispatch_ipc(cmd: ipc::Command) {
 }
 
 impl LapseApp {
-    pub fn new(cc: &eframe::CreationContext<'_>, config: Config) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, config: Config, instance: crate::gui::single_instance::Instance) -> Self {
         #[cfg(not(windows))]
         {
             use raw_window_handle::HasDisplayHandle;
@@ -171,11 +180,16 @@ impl LapseApp {
             last_open_request_check: Instant::now(),
             last_frame: Instant::now(),
             window_fullscreen: false,
-            requests: crate::gui::single_instance::listen(cc.egui_ctx.clone()),
+            requests: crate::gui::single_instance::listen(instance, cc.egui_ctx.clone()),
             shared_status,
             toasts: Toasts::default(),
+            background_exports: Default::default(),
             daemon_seen: false,
             config_error_dismissed: false,
+            konami_progress: 0,
+            typed_tail: String::new(),
+            palette_before_retro: None,
+            own_title_bar: title_bar::wanted(),
         }
     }
 
@@ -241,6 +255,7 @@ impl LapseApp {
         let path = PathBuf::from(text.trim());
         if path.is_file() {
             if let Some(mut old) = self.player_state.take() {
+                self.background_exports.adopt(&mut old);
                 old.stop();
             }
             self.player_state = PlayerState::new(path);
@@ -327,6 +342,8 @@ impl eframe::App for LapseApp {
 
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
         crate::gui::i18n::set_language(&self.config.language);
+        self.check_konami(ctx);
+        self.check_hidden_king(ctx);
         let target_theme = MonetTheme::from_kind(self.palette_kind);
         if self.theme != target_theme {
             self.theme = target_theme;
@@ -421,6 +438,9 @@ impl eframe::App for LapseApp {
             }
         }
 
+        let save_path = &self.config.save_path;
+        let favorite_count = self.cached_clips.iter().filter(|c| crate::favorites::is_favorite(save_path, &c.path)).count();
+
         let previous_tab = self.state.active_tab;
 
         let replay_hk_str = crate::gui::views::hotkey_view::format_hotkey(
@@ -443,6 +463,10 @@ impl eframe::App for LapseApp {
                 .frame(egui::Frame::none().fill(egui::Color32::BLACK))
                 .show(ctx, |ui| render_fullscreen(&mut self.player_state, &self.theme, ui, ctx));
             return;
+        }
+
+        if self.own_title_bar {
+            title_bar::show(ctx, &self.theme, "Lapse - Replay Studio");
         }
 
         // Sidebar: dragged wider or narrower by its edge, or collapsed to icons.
@@ -481,6 +505,7 @@ impl eframe::App for LapseApp {
                     is_installed,
                     waiting_for_game,
                     self.cached_clips.len(),
+                    favorite_count,
                     &game_counts,
                     &mut self.state.selected_game_filter,
                     self.config.sidebar_collapsed,
@@ -489,6 +514,7 @@ impl eframe::App for LapseApp {
                     },
                     |_new_tab| {
                         if let Some(mut player) = self.player_state.take() {
+                            self.background_exports.adopt(&mut player);
                             player.stop();
                         }
                     },
@@ -499,15 +525,15 @@ impl eframe::App for LapseApp {
             let _ = self.config.save();
         }
         self.sidebar_resize_handle(ctx, sidebar.response.rect, max_sidebar);
+        let content_left = sidebar.response.rect.right();
 
         if self.state.active_tab != previous_tab {
             if previous_tab == NavigationTab::Settings {
-                let _ = self.config.save();
-                Config::sync_autostart(self.config.autostart);
-                crate::gui::platform::sync_autostart_windows(self.config.autostart);
-                dispatch_ipc(ipc::Command::ReloadConfig);
+                let running = self.last_status.as_ref().is_some_and(|s| s.recording);
+                crate::gui::views::settings_view::apply_settings(ctx, &self.config, running, &dispatch_ipc);
             }
             if let Some(mut player) = self.player_state.take() {
+                self.background_exports.adopt(&mut player);
                 player.stop();
             }
         }
@@ -727,13 +753,6 @@ impl eframe::App for LapseApp {
                     }
                 }
 
-                let page_rect = ui.clip_rect();
-                page_fade_in(
-                    ui,
-                    &self.theme,
-                    page_rect,
-                    (self.state.active_tab, self.player_state.is_some()),
-                );
             });
 
         use crate::gui::components::confirm::{render_delete_dialog, DeleteOutcome};
@@ -749,13 +768,35 @@ impl eframe::App for LapseApp {
 
         if let Some(tab) = crate::gui::components::notice::render_setup_dialog(ctx, &self.theme) {
             if let Some(mut player) = self.player_state.take() {
+                self.background_exports.adopt(&mut player);
                 player.stop();
             }
             self.state.active_tab = NavigationTab::Settings;
             ctx.data_mut(|d| d.insert_temp(egui::Id::new("m3_settings_tab_idx"), tab));
         }
 
+        crate::gui::views::settings_view::render_restart_prompt(ctx, &self.theme, &mut self.config, &dispatch_ipc);
         self.toasts.show(ctx, &self.theme);
+        let content = egui::Rect::from_min_max(egui::pos2(content_left, ctx.screen_rect().top()), ctx.screen_rect().max);
+        if let Some(opened) = self.background_exports.show(ctx, &self.theme, content) {
+            if let Some(mut old) = self.player_state.take() {
+                self.background_exports.adopt(&mut old);
+                old.stop();
+            }
+            self.player_state = match opened {
+                Opened::Clip(clip) => PlayerState::new(clip),
+                Opened::Running(resumed) => match resumed.into_player() {
+                    Ok(player) => Some(player),
+                    Err(resumed) => {
+                        self.background_exports.restore(resumed);
+                        None
+                    }
+                },
+            };
+            if self.player_state.is_some() {
+                self.state.active_tab = NavigationTab::Library;
+            }
+        }
 
         if crate::gui::views::welcome_view::render_welcome(ctx, &self.theme, &mut self.config, &self.available_gpus) {
             let _ = self.config.save();
@@ -763,10 +804,91 @@ impl eframe::App for LapseApp {
         }
 
         self.check_binding_transition();
+
+        if self.own_title_bar && !fullscreen {
+            title_bar::resize_edges(ctx);
+        }
     }
 }
 
 impl LapseApp {
+    /// Typing "hidden king" anywhere opens the song in the browser (it isn't shipped
+    /// with Lapse; it belongs to its artist).
+    fn check_hidden_king(&mut self, ctx: &egui::Context) {
+        const PHRASE: &str = "hidden king";
+        const SONG: &str = "https://www.youtube.com/watch?v=JvGSJiMap-k";
+        let typed: String = ctx.input(|i| {
+            i.events
+                .iter()
+                .filter_map(|e| match e {
+                    egui::Event::Text(text) => Some(text.to_lowercase()),
+                    _ => None,
+                })
+                .collect()
+        });
+        if typed.is_empty() {
+            return;
+        }
+        self.typed_tail.push_str(&typed);
+        let keep = self.typed_tail.char_indices().rev().nth(PHRASE.len() - 1).map_or(0, |(i, _)| i);
+        self.typed_tail.drain(..keep);
+        if self.typed_tail.ends_with(PHRASE) {
+            self.typed_tail.clear();
+            let _ = open::that(SONG);
+            self.toasts.push(ToastKind::Info, t("All hail the Hidden King"));
+        }
+    }
+
+    /// Konami code toggles the hidden Retro Terminal palette.
+    fn check_konami(&mut self, ctx: &egui::Context) {
+        if ctx.wants_keyboard_input() || self.binding_hotkey.is_some() {
+            return;
+        }
+        const SEQ: [egui::Key; 10] = [
+            egui::Key::ArrowUp,
+            egui::Key::ArrowUp,
+            egui::Key::ArrowDown,
+            egui::Key::ArrowDown,
+            egui::Key::ArrowLeft,
+            egui::Key::ArrowRight,
+            egui::Key::ArrowLeft,
+            egui::Key::ArrowRight,
+            egui::Key::B,
+            egui::Key::A,
+        ];
+        let mut triggered = false;
+        ctx.input(|i| {
+            for event in &i.events {
+                if let egui::Event::Key { key, pressed: true, .. } = event {
+                    let key = *key;
+                    if key == SEQ[self.konami_progress] {
+                        self.konami_progress += 1;
+                        if self.konami_progress == SEQ.len() {
+                            self.konami_progress = 0;
+                            triggered = true;
+                        }
+                    } else if key == egui::Key::ArrowUp {
+                        self.konami_progress = 1;
+                    } else {
+                        self.konami_progress = 0;
+                    }
+                }
+            }
+        });
+        if triggered {
+            if self.palette_kind != MonetPaletteKind::Retro {
+                self.palette_before_retro = Some(self.palette_kind);
+                self.palette_kind = MonetPaletteKind::Retro;
+                self.toasts.push(ToastKind::Info, t("Retro Terminal unlocked"));
+            } else {
+                self.palette_kind = self.palette_before_retro.take().unwrap_or(MonetPaletteKind::Midnight);
+                self.toasts.push(ToastKind::Info, self.palette_kind.display_name());
+            }
+            self.config.theme_palette = format!("{:?}", self.palette_kind);
+            let _ = self.config.save();
+        }
+    }
+
     /// Turns daemon status transitions into short toast notifications.
     fn announce_status_change(&mut self, new: &ipc::StatusResponse) {
         let Some(old) = self.last_status.as_ref() else {

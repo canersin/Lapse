@@ -1,3 +1,0 @@
-/.env
-# Release tooling stays local.
-/packaging/build-release.sh

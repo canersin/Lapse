@@ -43,14 +43,24 @@ pub fn apply_preset(config: &mut Config, id: &str) {
 }
 
 pub fn preset_picker(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut Config, id: &str) {
-    let mut chosen = current_preset(config).to_string();
+    // Custom has no values of its own; picking it keeps the settings and points below.
+    let custom_id = ui.id().with(id).with("custom");
+    let picked_custom = ui.data(|d| d.get_temp::<bool>(custom_id)).unwrap_or(false);
+    let mut chosen = if picked_custom { "custom".to_string() } else { current_preset(config).to_string() };
     let options: Vec<(String, &str)> = PRESETS
         .iter()
         .map(|p| (p.0.to_string(), t(p.1)))
         .chain(std::iter::once(("custom".to_string(), t("Custom"))))
         .collect();
-    if segmented(ui, theme, id, &mut chosen, &options, 86.0).is_some() && chosen != "custom" {
-        apply_preset(config, &chosen);
+    if segmented(ui, theme, id, &mut chosen, &options, 86.0).is_some() {
+        ui.data_mut(|d| d.insert_temp(custom_id, chosen == "custom"));
+        if chosen != "custom" {
+            apply_preset(config, &chosen);
+        }
+    }
+    if chosen == "custom" {
+        ui.add_space(6.0);
+        ui.label(RichText::new(t("Set the bitrate, frame rate and resolution in Settings > Recording.")).size(12.0).color(theme.on_surface_variant));
     }
 }
 
@@ -231,7 +241,7 @@ pub fn render_save_behavior(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut 
         t("When a clip is saved"),
         None,
         |ui| {
-            m3_setting_row(ui, theme, t("Play a sound"), t("A short shutter sound, so you know the clip was saved while playing."), |ui| {
+            m3_setting_row(ui, theme, t("Play a sound"), t("A short sound, so you know the clip was saved while playing."), |ui| {
                 m3_switch(ui, theme, &mut config.save_sound);
             });
             if config.save_sound {
@@ -304,18 +314,18 @@ pub fn render_discord(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut Config
 
 const SOUND_DIALOG: &str = "save_sound";
 
-/// Which sound plays: the shutter or a file the user picked (Reset goes back).
+/// Which sound plays: the built-in one or a file the user picked (Reset goes back).
 fn render_sound_file(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut Config) {
     let error_id = egui::Id::new("lapse_sound_error");
     let custom = !config.save_sound_path.trim().is_empty();
     let name = if custom {
         std::path::Path::new(&config.save_sound_path).file_name().unwrap_or_default().to_string_lossy().to_string()
     } else {
-        t("Built-in shutter").to_string()
+        t("Built-in sound").to_string()
     };
     m3_setting_row(ui, theme, t("Sound"), &name, |ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
-        if custom && m3_small_button_colored(ui, theme, t("Reset"), theme.primary).on_hover_text(t("Back to the built-in shutter")).clicked() {
+        if custom && m3_small_button_colored(ui, theme, t("Reset"), theme.primary).on_hover_text(t("Back to the built-in sound")).clicked() {
             config.save_sound_path.clear();
             ui.data_mut(|d| d.remove::<String>(error_id));
         }
@@ -437,6 +447,36 @@ pub fn render_hotkey_backend(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut
             segmented(ui, theme, "hotkey_backend", &mut config.hotkey_backend, &options, 70.0);
         },
     );
+    m3_setting_row(
+        ui,
+        theme,
+        t("Read the keyboard directly"),
+        t("For desktops where shortcuts never fire, such as Hyprland. Lapse only compares keys with your shortcuts and stores nothing. Needs access to /dev/input (the input group)."),
+        |ui| {
+            m3_switch(ui, theme, &mut config.keyboard_hotkeys);
+        },
+    );
+    if config.keyboard_hotkeys && !keyboards_readable() {
+        ui.label(
+            RichText::new(t("Lapse can't read /dev/input. Add yourself to the input group (sudo usermod -aG input $USER), then log out and back in."))
+                .size(12.0)
+                .color(theme.error),
+        );
+    }
+}
+
+/// Whether some keyboard event device can be opened for reading. Checked once: group
+/// membership only changes with a new login.
+fn keyboards_readable() -> bool {
+    static READABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *READABLE.get_or_init(|| {
+        std::fs::read_dir("/dev/input").is_ok_and(|entries| {
+            entries
+                .flatten()
+                .filter(|e| e.file_name().to_string_lossy().starts_with("event"))
+                .any(|e| std::fs::File::open(e.path()).is_ok())
+        })
+    })
 }
 
 pub fn render_share_privacy(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut Config) {

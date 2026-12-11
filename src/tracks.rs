@@ -78,8 +78,26 @@ pub fn load_for(video: &Path, track_count: usize) -> Vec<String> {
         }
     }
 
+    // 4. A trimmed copy made before exports kept the names: use the original clip's.
+    if let Some(original) = untrimmed(video) {
+        let list = load_for(&original, 0);
+        if !list.is_empty() && (track_count == 0 || list.len() == track_count) {
+            return list;
+        }
+    }
     // Default fallback based on track_count:
     default_tracks_for_count(track_count)
+}
+
+/// "Clip_trim_015005.mp4" -> "Clip.mp4": the clip a trimmer export was cut from.
+fn untrimmed(video: &Path) -> Option<PathBuf> {
+    let stem = video.file_stem()?.to_str()?;
+    let (base, stamp) = stem.rsplit_once("_trim_")?;
+    if stamp.len() != 6 || !stamp.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let ext = video.extension().and_then(|e| e.to_str()).unwrap_or("mp4");
+    Some(video.with_file_name(format!("{}.{}", base, ext)))
 }
 
 pub fn default_tracks_for_count(track_count: usize) -> Vec<String> {
@@ -210,5 +228,12 @@ mod tests {
         assert_eq!(track_label("app:spotify"), "Spotify");
         assert_eq!(track_label("app:"), "");
         assert_eq!(track_label("other"), "Audio track");
+    }
+
+    #[test]
+    fn trimmed_copy_finds_its_original() {
+        let p = std::path::Path::new("/c/Deadlock/Deadlock_2026-12-03_01-35-06_trim_015005_trim_161705.mp4");
+        assert_eq!(super::untrimmed(p).unwrap(), std::path::Path::new("/c/Deadlock/Deadlock_2026-12-03_01-35-06_trim_015005.mp4"));
+        assert!(super::untrimmed(std::path::Path::new("/c/Replay_2026-12-03.mp4")).is_none());
     }
 }

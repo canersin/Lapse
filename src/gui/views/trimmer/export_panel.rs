@@ -1,7 +1,7 @@
 //! The "Export" card of the trimmer: compact action row, share targets, and collapsible settings.
 
 use eframe::egui::{self, Margin, Pos2, Rect, RichText, Rounding, Sense, Stroke, Vec2};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::engine::{format_file_size, PlayerState};
@@ -336,63 +336,74 @@ pub fn render_export_panel(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut Pl
 }
 
 fn handle_export_events(ui: &mut egui::Ui, state: &mut PlayerState) {
+    let duration = state.trim_end.saturating_sub(state.trim_start).as_secs_f64();
     match state.export.job.as_ref().map(|j| j.state()) {
         Some(ExportState::Done { path, bytes }) => {
-            let action = state.export.post_action;
+            let action = state.export.take_action();
             if action != PostExportAction::None {
-                state.export.post_action = PostExportAction::None;
                 if !crate::export::is_share_temp(&path) {
                     state.export.last_exported_path = Some(path.clone());
                     state.export.last_exported_bytes = bytes;
                 } else {
                     state.export.last_exported_path = None;
                 }
-                match action {
-                    PostExportAction::Discord => {
-                        state.export.send_to_discord = false;
-                        crate::discord::send_as(state.video_path.clone(), path, webhook_url());
-                    }
-                    PostExportAction::Streamable => {
-                        let duration = state.trim_end.saturating_sub(state.trim_start).as_secs_f64();
-                        crate::streamable::upload_or_shrink_as(state.video_path.clone(), path, duration);
-                    }
-                    PostExportAction::LiveShare => {
-                        crate::share::start_live_share(path);
-                    }
-                    PostExportAction::CopyPath => {
-                        let path_str = path.to_string_lossy().to_string();
-                        ui.output_mut(|o| o.copied_text = path_str.clone());
-                        crate::streamable::copy_to_clipboard(&path_str);
-                        crate::utils::send_notification("Lapse", &t("Path copied"), "emblem-shared");
-                    }
-                    PostExportAction::SaveOnly => {}
-                    PostExportAction::None => {}
-                }
-            } else if state.export.send_to_discord {
-                state.export.send_to_discord = false;
-                if !crate::export::is_share_temp(&path) {
-                    state.export.last_exported_path = Some(path.clone());
-                    state.export.last_exported_bytes = bytes;
-                } else {
-                    state.export.last_exported_path = None;
-                }
-                crate::discord::send_as(state.video_path.clone(), path, webhook_url());
+                after_export(ui.ctx(), action, &state.video_path, path, duration);
             }
         }
         Some(ExportState::Failed(e)) => {
-            if state.export.post_action == PostExportAction::Discord || state.export.send_to_discord {
-                crate::discord::mark_failed(&state.video_path, &format!("shrinking failed: {}", e));
-            }
-            if state.export.post_action == PostExportAction::Streamable {
-                crate::streamable::mark_failed(&state.video_path, &format!("shrinking failed: {}", e));
-            }
-            state.export.post_action = PostExportAction::None;
-            state.export.send_to_discord = false;
+            let action = state.export.take_action();
+            after_export_failed(action, &state.video_path, &e);
         }
         Some(ExportState::Cancelled) => {
-            state.export.post_action = PostExportAction::None;
-            state.export.send_to_discord = false;
+            state.export.take_action();
         }
+        _ => {}
+    }
+}
+
+impl ExportPanel {
+    /// The step to run once the export ends; afterwards there is none.
+    pub fn take_action(&mut self) -> PostExportAction {
+        let action = std::mem::replace(&mut self.post_action, PostExportAction::None);
+        let discord = std::mem::take(&mut self.send_to_discord);
+        if action == PostExportAction::None && discord {
+            PostExportAction::Discord
+        } else {
+            action
+        }
+    }
+}
+
+/// Runs what follows a finished export: the share step it was started for, or a
+/// "Clip Saved" notification for a plain save.
+pub fn after_export(ctx: &egui::Context, action: PostExportAction, source: &Path, path: PathBuf, duration: f64) {
+    match action {
+        PostExportAction::Discord => crate::discord::send_as(source.to_path_buf(), path, webhook_url()),
+        PostExportAction::Streamable => crate::streamable::upload_or_shrink_as(source.to_path_buf(), path, duration),
+        PostExportAction::LiveShare => crate::share::start_live_share(path),
+        PostExportAction::CopyPath => {
+            let path_str = path.to_string_lossy().to_string();
+            ctx.output_mut(|o| o.copied_text = path_str.clone());
+            crate::streamable::copy_to_clipboard(&path_str);
+            crate::utils::send_notification("Lapse", &t("Path copied"), "emblem-shared");
+        }
+        PostExportAction::SaveOnly => {
+            let mut body = format!("Saved to {}", path.file_name().unwrap_or_default().to_string_lossy());
+            if let Some(note) = crate::easter::length_note(duration) {
+                body.push('\n');
+                body.push_str(note);
+            }
+            crate::utils::send_clip_notification("Lapse - Clip Saved", &body, path);
+        }
+        PostExportAction::None => {}
+    }
+}
+
+/// Marks a share that was waiting on a failed export as failed.
+pub fn after_export_failed(action: PostExportAction, source: &Path, error: &str) {
+    match action {
+        PostExportAction::Discord => crate::discord::mark_failed(source, &format!("shrinking failed: {}", error)),
+        PostExportAction::Streamable => crate::streamable::mark_failed(source, &format!("shrinking failed: {}", error)),
         _ => {}
     }
 }
@@ -598,7 +609,19 @@ fn render_inline_status(
                 ui.horizontal(|ui| {
                     m3_vector_icon(ui, IconKind::Check, 14.0, theme.success);
                     let name = path.file_name().unwrap_or_default().to_string_lossy();
-                    ui.label(RichText::new(format!("{} ({})", name, format_file_size(bytes))).size(12.0).color(theme.on_surface));
+                    // A long name is cut short so the buttons after it stay on screen.
+                    let name_width = (ui.available_width() - 400.0).max(120.0);
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(name_width, 18.0),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.add(
+                                egui::Label::new(RichText::new(format!("{} ({})", name, format_file_size(bytes))).size(12.0).color(theme.on_surface))
+                                    .truncate(true),
+                            )
+                            .on_hover_text(name.as_ref());
+                        },
+                    );
                     if m3_small_button(ui, theme, t("Play")).clicked() {
                         *open_result = Some(path.clone());
                     }
@@ -614,6 +637,10 @@ fn render_inline_status(
                     let duration = (state.trim_end - state.trim_start).as_secs_f64();
                     discord_button(ui, theme, &path, bytes, duration);
                 });
+                let duration = (state.trim_end - state.trim_start).as_secs_f64();
+                if let Some(note) = crate::easter::length_note(duration) {
+                    ui.label(RichText::new(t(note)).size(12.0).strong().color(theme.primary));
+                }
                 shown_status = true;
             }
         } else if let Some(ExportState::Failed(msg)) = state.export.job.as_ref().map(|j| j.state()) {
