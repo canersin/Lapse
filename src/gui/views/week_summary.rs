@@ -77,9 +77,22 @@ fn length(secs: f64) -> String {
 /// Draws the card; false when there were no clips this week (nothing drawn).
 pub fn render(ui: &mut egui::Ui, theme: &MonetTheme, clips: &[ClipMetadata]) -> bool {
     let Some(w) = summarize(clips, SystemTime::now()) else { return false };
-    m3_card(ui, theme, |ui| {
+    m3_card(ui, theme, |ui| body(ui, theme, &w, true));
+    true
+}
+
+/// The same without its card and title, for a card that has its own.
+pub fn render_stats(ui: &mut egui::Ui, theme: &MonetTheme, clips: &[ClipMetadata]) -> bool {
+    let Some(w) = summarize(clips, SystemTime::now()) else { return false };
+    body(ui, theme, &w, false);
+    true
+}
+
+fn body(ui: &mut egui::Ui, theme: &MonetTheme, w: &WeekSummary, title: bool) {
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(t("Your last 7 days")).size(16.0).strong().color(theme.on_surface));
+            if title {
+                ui.label(RichText::new(t("Your last 7 days")).size(16.0).strong().color(theme.on_surface));
+            }
             let diff = w.clips as i64 - w.previous_week as i64;
             let (text, color) = match diff {
                 d if d > 0 => (format!("+{} {}", d, t("vs. the week before")), theme.success),
@@ -117,8 +130,6 @@ pub fn render(ui: &mut egui::Ui, theme: &MonetTheme, clips: &[ClipMetadata]) -> 
                 }
             });
         }
-    });
-    true
 }
 
 #[cfg(test)]

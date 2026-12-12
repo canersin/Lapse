@@ -458,8 +458,8 @@ fn elide(ui: &egui::Ui, text: &str, font: FontId, max_width: f32) -> String {
     "…".to_string()
 }
 
-/// The menu as a bar along the top or bottom edge (new interface): tabs on the left,
-/// the recording controls on the right.
+/// The menu as a floating capsule centered on the top or bottom edge (new interface):
+/// status, page tabs, then the one action that matters now.
 #[allow(clippy::too_many_arguments)]
 pub fn render_nav_bar(
     ui: &mut egui::Ui,
@@ -473,72 +473,98 @@ pub fn render_nav_bar(
     mut on_command: impl FnMut(ipc::Command),
     mut on_navigate: impl FnMut(NavigationTab),
 ) {
-    ui.horizontal_centered(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        ui.add_space(6.0);
-        let (dot_rect, dot_resp) = ui.allocate_exact_size(Vec2::splat(10.0), egui::Sense::hover());
-        status_dot(ui, theme, dot_rect.center(), is_recording);
-        dot_resp.on_hover_text(status_text(is_recording, is_installed, waiting_for_game));
-        ui.label(RichText::new(t("LAPSE")).size(15.0).strong().color(theme.on_surface).extra_letter_spacing(1.0));
-        ui.add_space(14.0);
+    // Centered by the width it had last frame (its contents decide the width).
+    let width_id = egui::Id::new("nav_dock_width");
+    let last_w: f32 = ui.data(|d| d.get_temp(width_id)).unwrap_or(0.0);
+    let avail = ui.available_width();
+    ui.horizontal(|ui| {
+        ui.add_space(((avail - last_w) / 2.0).max(0.0));
+        let dock = egui::Frame::none()
+            .fill(theme.surface_container_high)
+            .stroke(Stroke::new(1.0_f32, theme.outline_variant))
+            .rounding(M3Shapes::FULL)
+            .shadow(egui::epaint::Shadow { extrusion: 18.0, color: Color32::from_black_alpha(90) })
+            .inner_margin(Margin::symmetric(8.0, 6.0))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    ui.add_space(8.0);
+                    let (dot_rect, dot_resp) = ui.allocate_exact_size(Vec2::new(10.0, 36.0), egui::Sense::hover());
+                    status_dot(ui, theme, dot_rect.center(), is_recording);
+                    dot_resp.on_hover_text(status_text(is_recording, is_installed, waiting_for_game));
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(t("LAPSE")).size(14.0).strong().color(theme.on_surface).extra_letter_spacing(1.0));
+                    ui.add_space(10.0);
 
-        let tabs = [
-            (NavigationTab::Home, IconKind::Home, "Home", None),
-            (NavigationTab::Library, IconKind::Library, "Library", Some(clip_count)),
-            (NavigationTab::Settings, IconKind::Gear, "Settings", None),
-            (NavigationTab::About, IconKind::Info, "About", None),
-        ];
-        let indicator_slot = ui.painter().add(egui::Shape::Noop);
-        let mut selected_rect = None;
-        for (tab, icon, label, badge) in tabs {
-            let text = match badge {
-                Some(n) if n > 0 => format!("{}  {}", t(label), n),
-                _ => t(label).to_string(),
-            };
-            let galley = ui.painter().layout_no_wrap(text, FontId::proportional(13.5), Color32::WHITE);
-            let (rect, resp) = ui.allocate_exact_size(Vec2::new(galley.size().x + 50.0, 36.0), egui::Sense::click());
-            let selected = *active_tab == tab;
-            let hover = hover_t(ui, &resp);
-            let sel = ease_out(ui.ctx().animate_bool_with_time(resp.id.with("sel"), selected, MEDIUM));
-            if selected {
-                selected_rect = Some(rect);
-            } else if hover > 0.0 {
-                ui.painter().rect_filled(rect, M3Shapes::FULL, theme.surface_container_high.gamma_multiply(hover));
-            }
-            let fg = lerp_color(lerp_color(theme.on_surface_variant, theme.on_surface, hover), theme.on_primary_container, sel);
-            let icon_color = lerp_color(theme.on_surface_variant, theme.primary, sel);
-            draw_vector_icon(ui.painter(), egui::pos2(rect.left() + 20.0, rect.center().y), 15.0, icon, icon_color);
-            ui.painter().galley_with_override_text_color(egui::pos2(rect.left() + 36.0, rect.center().y - galley.size().y / 2.0), galley, fg);
-            if resp.clicked() && !selected {
-                *active_tab = tab;
-                on_navigate(tab);
-            }
-        }
-        if let Some(target) = selected_rect {
-            let pill = crate::gui::components::motion::slide_rect(ui.ctx(), egui::Id::new("nav_bar_indicator"), target);
-            ui.painter().set(indicator_slot, egui::Shape::rect_filled(pill, M3Shapes::FULL, theme.primary_container));
-        }
+                    let tabs = [
+                        (NavigationTab::Home, IconKind::Home, "Home", None),
+                        (NavigationTab::Library, IconKind::Library, "Library", Some(clip_count)),
+                        (NavigationTab::Settings, IconKind::Gear, "Settings", None),
+                        (NavigationTab::About, IconKind::Info, "About", None),
+                    ];
+                    let indicator_slot = ui.painter().add(egui::Shape::Noop);
+                    let mut selected_rect = None;
+                    for (tab, icon, label, badge) in tabs {
+                        let galley = ui.painter().layout_no_wrap(t(label).to_string(), FontId::proportional(13.5), Color32::WHITE);
+                        let badge_galley = badge
+                            .filter(|n| *n > 0)
+                            .map(|n| ui.painter().layout_no_wrap(if n > 99 { "99+".into() } else { n.to_string() }, FontId::proportional(10.5), Color32::WHITE));
+                        let badge_w = badge_galley.as_ref().map_or(0.0, |g| g.size().x + 16.0);
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(galley.size().x + 52.0 + badge_w, 38.0), egui::Sense::click());
+                        let selected = *active_tab == tab;
+                        let hover = hover_t(ui, &resp);
+                        let sel = ease_out(ui.ctx().animate_bool_with_time(resp.id.with("sel"), selected, MEDIUM));
+                        if selected {
+                            selected_rect = Some(rect);
+                        } else if hover > 0.0 {
+                            ui.painter().rect_filled(rect, M3Shapes::FULL, theme.surface_container_highest.gamma_multiply(hover));
+                        }
+                        let fg = lerp_color(lerp_color(theme.on_surface_variant, theme.on_surface, hover), theme.on_primary_container, sel);
+                        let icon_color = lerp_color(theme.on_surface_variant, theme.on_primary_container, sel);
+                        draw_vector_icon(ui.painter(), egui::pos2(rect.left() + 22.0, rect.center().y), 15.0, icon, icon_color);
+                        let text_x = rect.left() + 38.0;
+                        let text_w = galley.size().x;
+                        ui.painter().galley_with_override_text_color(egui::pos2(text_x, rect.center().y - galley.size().y / 2.0), galley, fg);
+                        if let Some(g) = badge_galley {
+                            let b = Rect::from_min_size(egui::pos2(text_x + text_w + 6.0, rect.center().y - 9.0), Vec2::new(g.size().x + 10.0, 18.0));
+                            ui.painter().rect_filled(b, M3Shapes::FULL, lerp_color(theme.surface_container_highest, theme.primary, sel));
+                            ui.painter().galley_with_override_text_color(b.center() - g.size() / 2.0, g, lerp_color(theme.on_surface, theme.on_primary, sel));
+                        }
+                        if resp.clicked() && !selected {
+                            *active_tab = tab;
+                            on_navigate(tab);
+                        }
+                    }
+                    if let Some(target) = selected_rect {
+                        let pill = crate::gui::components::motion::slide_rect(ui.ctx(), egui::Id::new("nav_bar_indicator"), target);
+                        ui.painter().set(indicator_slot, egui::Shape::rect_filled(pill, M3Shapes::FULL, theme.primary_container));
+                    }
 
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.add_space(8.0);
-            if !cfg!(windows) && !is_installed {
-                ui.label(RichText::new(t("Missing gpu-screen-recorder")).size(11.0).color(theme.error));
-            } else if waiting_for_game {
-                live_pill(ui, theme, t("WAITING FOR GAME"), theme.outline, false);
-            } else if !is_recording {
-                if m3_filled_button_sized(ui, theme, t("Start Engine"), Vec2::new(140.0, 34.0)).clicked() {
-                    on_command(ipc::Command::StartReplay);
-                }
-            } else {
-                if m3_danger_button_sized(ui, theme, t("Stop Engine"), Vec2::new(120.0, 34.0)).clicked() {
-                    on_command(ipc::Command::Stop);
-                }
-                let save_label = format!("{} ({})", t("Save Replay"), replay_hotkey_str);
-                if m3_tonal_button_sized(ui, theme, &save_label, Vec2::new(170.0, 34.0)).clicked() {
-                    on_command(ipc::Command::SaveReplay);
-                }
-                live_pill(ui, theme, t("BUFFER LIVE"), theme.success, true);
-            }
-        });
+                    ui.add_space(6.0);
+                    let (sep, _) = ui.allocate_exact_size(Vec2::new(1.0, 26.0), egui::Sense::hover());
+                    ui.painter().rect_filled(sep, 0.0, theme.outline_variant);
+                    ui.add_space(6.0);
+                    if !cfg!(windows) && !is_installed {
+                        ui.label(RichText::new(t("Missing gpu-screen-recorder")).size(11.0).color(theme.error));
+                    } else if waiting_for_game {
+                        live_pill(ui, theme, t("WAITING FOR GAME"), theme.outline, false);
+                    } else if !is_recording {
+                        if m3_filled_button_sized(ui, theme, t("Start Engine"), Vec2::new(130.0, 36.0)).clicked() {
+                            on_command(ipc::Command::StartReplay);
+                        }
+                    } else {
+                        let save_label = format!("{} ({})", t("Save"), replay_hotkey_str);
+                        if m3_filled_button_sized(ui, theme, &save_label, Vec2::new(120.0, 36.0)).clicked() {
+                            on_command(ipc::Command::SaveReplay);
+                        }
+                    }
+                    ui.add_space(2.0);
+                });
+            });
+        let w = dock.response.rect.width();
+        if (w - last_w).abs() > 0.5 {
+            ui.data_mut(|d| d.insert_temp(width_id, w));
+            ui.ctx().request_repaint();
+        }
     });
 }

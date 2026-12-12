@@ -486,10 +486,8 @@ impl eframe::App for LapseApp {
         let is_recording = self.last_status.as_ref().map(|s| s.recording).unwrap_or(false);
         let is_installed = if cfg!(windows) { true } else { self.last_status.as_ref().map(|s| s.is_installed).unwrap_or(true) };
         let waiting_for_game = self.last_status.as_ref().map(|s| s.waiting_for_game).unwrap_or(false);
-        let bar_frame = egui::Frame::default()
-            .fill(self.theme.surface_container_low)
-            .stroke(Stroke::new(1.0_f32, self.theme.outline_variant))
-            .inner_margin(Margin::symmetric(8.0, 6.0));
+        // The floating menu sits on the page background with room around it.
+        let bar_frame = egui::Frame::none().fill(self.theme.background).inner_margin(Margin::symmetric(8.0, 10.0));
         let menu_rect = if matches!(side, crate::config::SidebarSide::Top | crate::config::SidebarSide::Bottom) {
             let panel = if side == crate::config::SidebarSide::Top {
                 egui::TopBottomPanel::top("m3_nav_bar")
@@ -500,7 +498,7 @@ impl eframe::App for LapseApp {
             let player_state = &mut self.player_state;
             let background_exports = &mut self.background_exports;
             panel
-                .exact_height(50.0)
+                .exact_height(70.0)
                 .frame(bar_frame)
                 .show(ctx, |ui| {
                     crate::gui::components::nav_rail::render_nav_bar(

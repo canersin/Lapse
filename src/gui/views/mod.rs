@@ -5,7 +5,7 @@ pub mod capture_settings_view;
 pub mod clip_card;
 pub mod dual_gpu_view;
 pub mod games_view;
-pub mod home_panels;
+pub mod home_cards;
 pub mod home_view;
 pub mod hotkey_view;
 pub mod library_view;

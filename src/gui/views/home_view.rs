@@ -35,6 +35,8 @@ pub struct Home<'a> {
     pub gpus: &'a [GpuDevice],
     pub theme: &'a MonetTheme,
     pub on_command: &'a dyn Fn(ipc::Command),
+    /// Rows of recent clips; 0 = as many as the classic page shows.
+    pub recent_rows: usize,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -67,9 +69,10 @@ pub fn render_home(
         gpus,
         theme,
         on_command: &on_command,
+        recent_rows: if beta { 2 } else { 0 },
     };
     if beta {
-        super::home_panels::show(ui, &mut h);
+        super::home_cards::show(ui, &mut h);
         return;
     }
     egui::ScrollArea::vertical()
@@ -90,14 +93,14 @@ pub fn render_home(
 }
 
 pub(super) fn status_section(ui: &mut egui::Ui, h: &mut Home<'_>) {
+    update_banner(ui, h);
+    status_hero(ui, h);
+    problems_section(ui, h);
+}
+
+/// A new release, if there is one.
+pub(super) fn update_banner(ui: &mut egui::Ui, h: &mut Home<'_>) {
     let theme = h.theme;
-    let status = h.status;
-    let gpus = h.gpus;
-    let on_command = h.on_command;
-    let config = &mut *h.config;
-    let is_recording = status.map(|s| s.recording).unwrap_or(false);
-    let is_continuous = status.map(|s| s.mode == "Continuous").unwrap_or(false);
-    let hotkey_str = format_hotkey(config.hotkey_replay, config.hotkey_replay_mod);
     let update_banner = {
         get_update_state().lock().ok().and_then(|g| match &*g {
             UpdateStatus::Available { version, url } => Some((version.clone(), url.clone())),
@@ -124,6 +127,16 @@ pub(super) fn status_section(ui: &mut egui::Ui, h: &mut Home<'_>) {
         ui.add_space(10.0);
     }
 
+}
+
+pub(super) fn status_hero(ui: &mut egui::Ui, h: &mut Home<'_>) {
+    let theme = h.theme;
+    let status = h.status;
+    let on_command = h.on_command;
+    let config = &mut *h.config;
+    let is_recording = status.map(|s| s.recording).unwrap_or(false);
+    let is_continuous = status.map(|s| s.mode == "Continuous").unwrap_or(false);
+    let hotkey_str = format_hotkey(config.hotkey_replay, config.hotkey_replay_mod);
     let mut rewind_t = None;
     egui::Frame::none()
         .fill(theme.surface_container)
@@ -196,6 +209,14 @@ pub(super) fn status_section(ui: &mut egui::Ui, h: &mut Home<'_>) {
         paint_rewind(ui.ctx(), theme, t, seed);
     }
 
+}
+
+/// Recorder errors and warnings, a failed hotkey, the dual GPU strip.
+pub(super) fn problems_section(ui: &mut egui::Ui, h: &mut Home<'_>) {
+    let theme = h.theme;
+    let status = h.status;
+    let gpus = h.gpus;
+    let config = &mut *h.config;
     if let Some(st) = status {
         if let Some(err) = &st.last_error {
             ui.add_space(10.0);
@@ -344,7 +365,7 @@ pub(super) fn recent_section(ui: &mut egui::Ui, h: &mut Home<'_>) {
     let avail_w = ui.available_width();
     let columns = ((avail_w + grid_spacing) / (256.0 + grid_spacing)).floor().max(1.0) as usize;
     let card_outer_width = ((avail_w - grid_spacing * (columns as f32 - 1.0)) / columns as f32).clamp(200.0, 560.0);
-    let max_recent = (columns * 2).max(6);
+    let max_recent = if h.recent_rows > 0 { columns * h.recent_rows } else { (columns * 2).max(6) };
 
     let recent_clips: Vec<_> = clips.iter().take(max_recent).cloned().collect();
     if recent_clips.is_empty() {
