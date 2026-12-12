@@ -15,32 +15,30 @@ use crate::gui::theme::MonetTheme;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Panel {
+    /// The video with its controls and the timeline under it: they work together.
     Preview,
-    Timeline,
     Cut,
     Export,
 }
 
 impl PanelKind for Panel {
-    const ALL: &'static [Panel] = &[Panel::Preview, Panel::Timeline, Panel::Cut, Panel::Export];
+    const ALL: &'static [Panel] = &[Panel::Preview, Panel::Cut, Panel::Export];
 
     fn title(self) -> &'static str {
         match self {
             Panel::Preview => "Preview",
-            Panel::Timeline => "Timeline",
             Panel::Cut => "Selection",
             Panel::Export => "Export",
         }
     }
 }
 
-/// Video editor style: a big preview with export beside it, the timeline under both.
+/// Video editor style: the player with the selection under it, export beside them.
 fn editor() -> DockState<Panel> {
     let mut dock = DockState::new(vec![Panel::Preview]);
     let tree = dock.main_surface_mut();
-    let [top, bottom] = tree.split_below(NodeIndex::root(), 0.7, vec![Panel::Timeline]);
-    tree.split_right(top, 0.72, vec![Panel::Export]);
-    tree.split_right(bottom, 0.75, vec![Panel::Cut]);
+    let [left, _] = tree.split_right(NodeIndex::root(), 0.72, vec![Panel::Export]);
+    tree.split_below(left, 0.8, vec![Panel::Cut]);
     dock
 }
 
@@ -48,15 +46,15 @@ fn editor() -> DockState<Panel> {
 fn classic() -> DockState<Panel> {
     let mut dock = DockState::new(vec![Panel::Preview]);
     let tree = dock.main_surface_mut();
-    let [_, below] = tree.split_below(NodeIndex::root(), 0.55, vec![Panel::Timeline, Panel::Cut]);
-    tree.split_below(below, 0.45, vec![Panel::Export]);
+    let [_, below] = tree.split_below(NodeIndex::root(), 0.6, vec![Panel::Cut]);
+    tree.split_below(below, 0.3, vec![Panel::Export]);
     dock
 }
 
-/// Preview on the left, everything else stacked as tabs on the right.
+/// The player on the left, the rest as tabs on the right.
 fn compact() -> DockState<Panel> {
     let mut dock = DockState::new(vec![Panel::Preview]);
-    dock.main_surface_mut().split_right(NodeIndex::root(), 0.62, vec![Panel::Timeline, Panel::Cut, Panel::Export]);
+    dock.main_surface_mut().split_right(NodeIndex::root(), 0.66, vec![Panel::Export, Panel::Cut]);
     dock
 }
 
@@ -70,8 +68,12 @@ struct Page<'a> {
 }
 
 impl PanelPage<Panel> for Page<'_> {
-    fn fills(&self, panel: Panel) -> bool {
-        matches!(panel, Panel::Preview | Panel::Timeline)
+    fn flexible(&self, panel: Panel) -> bool {
+        panel == Panel::Preview
+    }
+
+    fn scrolls(&self, panel: Panel) -> bool {
+        panel != Panel::Preview
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, panel: Panel) {
@@ -83,9 +85,13 @@ impl PanelPage<Panel> for Page<'_> {
         };
         match panel {
             Panel::Preview => {
-                // The video as large as fits at its own shape, centered, controls below.
-                const CONTROLS: f32 = 54.0;
-                let room = Vec2::new(ui.available_width(), (ui.available_height() - CONTROLS).max(60.0));
+                // The video as large as fits at its own shape, then the controls and the
+                // timeline, which get what they need first.
+                let width = ui.available_width();
+                let strip = (width * 0.045).clamp(56.0, 96.0);
+                let lanes = state.export.overlays.len() as f32 * 20.0;
+                let below = 54.0 + 6.0 + strip + 24.0 + lanes + 34.0;
+                let room = Vec2::new(width, (ui.available_height() - below).max(60.0));
                 let aspect = if state.orig_height > 0 { state.orig_width as f32 / state.orig_height as f32 } else { 16.0 / 9.0 };
                 let size = if room.x / room.y > aspect { Vec2::new(room.y * aspect, room.y) } else { Vec2::new(room.x, room.x / aspect) };
                 let (area, _) = ui.allocate_exact_size(room, egui::Sense::hover());
@@ -94,11 +100,6 @@ impl PanelPage<Panel> for Page<'_> {
                 video(&mut child, theme, state, size);
                 ui.add_space(6.0);
                 seek(transport(ui, theme, state));
-            }
-            Panel::Timeline => {
-                // The filmstrip grows with the panel, the marker row stays under it.
-                let lanes = state.export.overlays.len() as f32 * 20.0;
-                let strip = (ui.available_height() - 24.0 - lanes - 40.0).clamp(56.0, 260.0);
                 seek(timeline::render_timeline_sized(ui, theme, state, Some(strip)));
                 seek(timeline::render_marker_bar(ui, theme, state));
             }

@@ -176,6 +176,19 @@ pub struct Config {
     /// Springy motion when a selection moves (tabs, menus, option rows).
     #[serde(default = "default_true")]
     pub wobbly_motion: bool,
+    /// Where the menu sits in the new interface.
+    pub sidebar_side: SidebarSide,
+}
+
+/// The edge of the window the menu sits on (new interface).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SidebarSide {
+    #[default]
+    Left,
+    Right,
+    Top,
+    Bottom,
 }
 
 /// A mouse button (Linux input code, e.g. 275 = side "back" button) plus held modifier
@@ -512,6 +525,7 @@ impl Default for Config {
             mpv_preview: true,
             beta_ui: false,
             wobbly_motion: true,
+            sidebar_side: SidebarSide::Left,
         }
     }
 }

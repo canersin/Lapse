@@ -266,8 +266,10 @@ impl LapseApp {
 
     /// Grip on the sidebar's right edge. Dragging it sets the width; dragging it almost
     /// shut collapses the sidebar, and dragging a collapsed one out expands it again.
-    fn sidebar_resize_handle(&mut self, ctx: &egui::Context, sidebar: egui::Rect, max_width: f32) {
-        let grip = egui::Rect::from_x_y_ranges(sidebar.right() - 4.0..=sidebar.right() + 4.0, sidebar.y_range());
+    fn sidebar_resize_handle(&mut self, ctx: &egui::Context, sidebar: egui::Rect, max_width: f32, on_right: bool) {
+        // The inner edge: the right one of a left sidebar, the left one of a right sidebar.
+        let edge = if on_right { sidebar.left() } else { sidebar.right() };
+        let grip = egui::Rect::from_x_y_ranges(edge - 4.0..=edge + 4.0, sidebar.y_range());
         let resp = egui::Area::new(egui::Id::new("sidebar_resize_grip"))
             .order(egui::Order::Foreground)
             .fixed_pos(grip.min)
@@ -279,13 +281,13 @@ impl LapseApp {
             let color = if resp.dragged() { self.theme.primary } else { self.theme.outline };
             ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("sidebar_resize_line")))
                 .line_segment(
-                    [egui::pos2(sidebar.right(), sidebar.top()), egui::pos2(sidebar.right(), sidebar.bottom())],
+                    [egui::pos2(edge, sidebar.top()), egui::pos2(edge, sidebar.bottom())],
                     Stroke::new(2.0_f32, color),
                 );
         }
         if resp.dragged() {
             if let Some(pointer) = ctx.pointer_latest_pos() {
-                let width = pointer.x - sidebar.left();
+                let width = if on_right { sidebar.right() - pointer.x } else { pointer.x - sidebar.left() };
                 if self.config.sidebar_collapsed {
                     if width > SIDEBAR_SNAP_WIDTH {
                         self.config.sidebar_collapsed = false;
@@ -480,53 +482,98 @@ impl eframe::App for LapseApp {
         ));
         let sidebar_w = expanded_w + (RAIL_COLLAPSED_WIDTH - expanded_w) * collapse;
         let mut sidebar_toggled = false;
-        let sidebar = egui::SidePanel::left("m3_nav_rail")
-            .resizable(false)
-            .exact_width(sidebar_w)
-            .frame(
-                egui::Frame::default()
-                    .fill(self.theme.surface_container_low)
-                    .stroke(Stroke::new(1.0_f32, self.theme.outline_variant))
-                    .inner_margin(Margin::symmetric(0.0, 12.0)),
-            )
-            .show(ctx, |ui| {
-                // While it animates, nothing may spill past the edge.
-                ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
-                let theme = self.theme;
-                let status = self.last_status.as_ref();
-                let is_recording = status.map(|s| s.recording).unwrap_or(false);
-                let is_installed = if cfg!(windows) { true } else { status.map(|s| s.is_installed).unwrap_or(true) };
-                let waiting_for_game = status.map(|s| s.waiting_for_game).unwrap_or(false);
-                sidebar_toggled = render_nav_rail(
-                    ui,
-                    &theme,
-                    &mut self.state.active_tab,
-                    &replay_hk_str,
-                    is_recording,
-                    is_installed,
-                    waiting_for_game,
-                    self.cached_clips.len(),
-                    favorite_count,
-                    &game_counts,
-                    &mut self.state.selected_game_filter,
-                    self.config.sidebar_collapsed,
-                    |cmd| {
-                        dispatch_ipc(cmd);
-                    },
-                    |_new_tab| {
-                        if let Some(mut player) = self.player_state.take() {
-                            self.background_exports.adopt(&mut player);
-                            player.stop();
-                        }
-                    },
-                );
-            });
-        if sidebar_toggled {
-            self.config.sidebar_collapsed = !self.config.sidebar_collapsed;
-            let _ = self.config.save();
-        }
-        self.sidebar_resize_handle(ctx, sidebar.response.rect, max_sidebar);
-        let content_left = sidebar.response.rect.right();
+        let side = if self.config.beta_ui { self.config.sidebar_side } else { crate::config::SidebarSide::Left };
+        let is_recording = self.last_status.as_ref().map(|s| s.recording).unwrap_or(false);
+        let is_installed = if cfg!(windows) { true } else { self.last_status.as_ref().map(|s| s.is_installed).unwrap_or(true) };
+        let waiting_for_game = self.last_status.as_ref().map(|s| s.waiting_for_game).unwrap_or(false);
+        let bar_frame = egui::Frame::default()
+            .fill(self.theme.surface_container_low)
+            .stroke(Stroke::new(1.0_f32, self.theme.outline_variant))
+            .inner_margin(Margin::symmetric(8.0, 6.0));
+        let menu_rect = if matches!(side, crate::config::SidebarSide::Top | crate::config::SidebarSide::Bottom) {
+            let panel = if side == crate::config::SidebarSide::Top {
+                egui::TopBottomPanel::top("m3_nav_bar")
+            } else {
+                egui::TopBottomPanel::bottom("m3_nav_bar")
+            };
+            let theme = self.theme;
+            let player_state = &mut self.player_state;
+            let background_exports = &mut self.background_exports;
+            panel
+                .exact_height(50.0)
+                .frame(bar_frame)
+                .show(ctx, |ui| {
+                    crate::gui::components::nav_rail::render_nav_bar(
+                        ui,
+                        &theme,
+                        &mut self.state.active_tab,
+                        &replay_hk_str,
+                        is_recording,
+                        is_installed,
+                        waiting_for_game,
+                        self.cached_clips.len(),
+                        |cmd| dispatch_ipc(cmd),
+                        |_new_tab| {
+                            if let Some(mut player) = player_state.take() {
+                                background_exports.adopt(&mut player);
+                                player.stop();
+                            }
+                        },
+                    );
+                })
+                .response
+                .rect
+        } else {
+            let on_right = side == crate::config::SidebarSide::Right;
+            let panel = if on_right { egui::SidePanel::right("m3_nav_rail") } else { egui::SidePanel::left("m3_nav_rail") };
+            let sidebar = panel
+                .resizable(false)
+                .exact_width(sidebar_w)
+                .frame(
+                    egui::Frame::default()
+                        .fill(self.theme.surface_container_low)
+                        .stroke(Stroke::new(1.0_f32, self.theme.outline_variant))
+                        .inner_margin(Margin::symmetric(0.0, 12.0)),
+                )
+                .show(ctx, |ui| {
+                    // While it animates, nothing may spill past the edge.
+                    ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
+                    let theme = self.theme;
+                    let status = self.last_status.as_ref();
+                    let is_recording = status.map(|s| s.recording).unwrap_or(false);
+                    let is_installed = if cfg!(windows) { true } else { status.map(|s| s.is_installed).unwrap_or(true) };
+                    let waiting_for_game = status.map(|s| s.waiting_for_game).unwrap_or(false);
+                    sidebar_toggled = render_nav_rail(
+                        ui,
+                        &theme,
+                        &mut self.state.active_tab,
+                        &replay_hk_str,
+                        is_recording,
+                        is_installed,
+                        waiting_for_game,
+                        self.cached_clips.len(),
+                        favorite_count,
+                        &game_counts,
+                        &mut self.state.selected_game_filter,
+                        self.config.sidebar_collapsed,
+                        |cmd| {
+                            dispatch_ipc(cmd);
+                        },
+                        |_new_tab| {
+                            if let Some(mut player) = self.player_state.take() {
+                                self.background_exports.adopt(&mut player);
+                                player.stop();
+                            }
+                        },
+                    );
+                });
+            if sidebar_toggled {
+                self.config.sidebar_collapsed = !self.config.sidebar_collapsed;
+                let _ = self.config.save();
+            }
+            self.sidebar_resize_handle(ctx, sidebar.response.rect, max_sidebar, on_right);
+            sidebar.response.rect
+        };
 
         if self.state.active_tab != previous_tab {
             if previous_tab == NavigationTab::Settings {
@@ -778,7 +825,16 @@ impl eframe::App for LapseApp {
 
         crate::gui::views::settings_view::render_restart_prompt(ctx, &self.theme, &mut self.config, &dispatch_ipc);
         self.toasts.show(ctx, &self.theme);
-        let content = egui::Rect::from_min_max(egui::pos2(content_left, ctx.screen_rect().top()), ctx.screen_rect().max);
+        let content = {
+            let mut r = ctx.screen_rect();
+            match side {
+                crate::config::SidebarSide::Left => r.min.x = menu_rect.right(),
+                crate::config::SidebarSide::Right => r.max.x = menu_rect.left(),
+                crate::config::SidebarSide::Top => r.min.y = menu_rect.bottom(),
+                crate::config::SidebarSide::Bottom => r.max.y = menu_rect.top(),
+            }
+            r
+        };
         if let Some(opened) = self.background_exports.show(ctx, &self.theme, content) {
             if let Some(mut old) = self.player_state.take() {
                 self.background_exports.adopt(&mut old);

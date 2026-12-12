@@ -32,14 +32,15 @@ impl PanelKind for Panel {
     }
 }
 
-/// Status and controls in a column on the left, clips taking the rest.
+/// Status and controls side by side on top, clips below with this week and the
+/// games beside them.
 fn dashboard() -> DockState<Panel> {
     let mut dock = DockState::new(vec![Panel::Status]);
     let tree = dock.main_surface_mut();
-    let [left, right] = tree.split_right(NodeIndex::root(), 0.42, vec![Panel::Recent]);
-    let [_, lower] = tree.split_below(left, 0.36, vec![Panel::Controls]);
-    tree.split_below(lower, 0.42, vec![Panel::Summary]);
-    tree.split_below(right, 0.78, vec![Panel::Games]);
+    let [top, bottom] = tree.split_below(NodeIndex::root(), 0.35, vec![Panel::Recent]);
+    tree.split_right(top, 0.5, vec![Panel::Controls]);
+    let [_, side] = tree.split_right(bottom, 0.68, vec![Panel::Summary]);
+    tree.split_below(side, 0.5, vec![Panel::Games]);
     dock
 }
 
@@ -72,6 +73,10 @@ struct Page<'a, 'b> {
 }
 
 impl PanelPage<Panel> for Page<'_, '_> {
+    fn flexible(&self, panel: Panel) -> bool {
+        panel == Panel::Recent
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, panel: Panel) {
         match panel {
             Panel::Status => status_section(ui, self.home),

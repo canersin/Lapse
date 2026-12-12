@@ -2296,6 +2296,18 @@ fn render_interface_card(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut Con
                 m3_switch(ui, theme, &mut config.beta_ui);
             },
         );
+        if config.beta_ui {
+            use crate::config::SidebarSide;
+            m3_setting_row(ui, theme, t("Menu position"), t("The edge of the window the menu sits on."), |ui| {
+                let options = [
+                    (SidebarSide::Left, t("Left")),
+                    (SidebarSide::Right, t("Right")),
+                    (SidebarSide::Top, t("Top")),
+                    (SidebarSide::Bottom, t("Bottom")),
+                ];
+                crate::gui::components::segmented::segmented(ui, theme, "menu_side", &mut config.sidebar_side, &options, 70.0);
+            });
+        }
         m3_setting_row(
             ui,
             theme,

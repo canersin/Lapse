@@ -27,9 +27,14 @@ pub type Preset<P> = (&'static str, fn() -> DockState<P>);
 /// What a page draws inside its panels.
 pub trait PanelPage<P: PanelKind> {
     fn ui(&mut self, ui: &mut egui::Ui, panel: P);
-    /// Panels that size themselves to the space (a video) instead of scrolling.
-    fn fills(&self, _panel: P) -> bool {
+    /// Panels that take whatever room is left (a video, a clip grid). The others are
+    /// sized to their content, so nobody has to drag every gap into place.
+    fn flexible(&self, _panel: P) -> bool {
         false
+    }
+    /// Panels that fit themselves to the room instead of scrolling (a video).
+    fn scrolls(&self, _panel: P) -> bool {
+        true
     }
 }
 
@@ -158,7 +163,8 @@ fn save<P: PanelKind>(name: &str, held: &mut Held<P>) {
 
 struct Viewer<'a, P: PanelKind, V: PanelPage<P>> {
     page: &'a mut V,
-    _p: std::marker::PhantomData<P>,
+    /// Content height of each content-sized panel drawn this frame.
+    heights: Vec<(P, f32)>,
 }
 
 impl<P: PanelKind, V: PanelPage<P>> TabViewer for Viewer<'_, P, V> {
@@ -181,20 +187,75 @@ impl<P: PanelKind, V: PanelPage<P>> TabViewer for Viewer<'_, P, V> {
     }
 
     fn scroll_bars(&self, tab: &P) -> [bool; 2] {
-        [false, !self.page.fills(*tab)]
+        [false, self.page.scrolls(*tab)]
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, tab: &mut P) {
-        let fills = self.page.fills(*tab);
-        egui::Frame::none().inner_margin(Margin::same(12.0)).show(ui, |ui| {
-            if fills {
-                ui.set_min_size(ui.available_size());
-            } else {
+        let scrolls = self.page.scrolls(*tab);
+        let resp = egui::Frame::none().inner_margin(Margin::same(PANEL_MARGIN)).show(ui, |ui| {
+            if scrolls {
                 ui.set_width(ui.available_width());
+            } else {
+                ui.set_min_size(ui.available_size());
             }
             self.page.ui(ui, *tab)
         });
+        if !self.page.flexible(*tab) {
+            self.heights.push((*tab, resp.response.rect.height()));
+        }
     }
+}
+
+const PANEL_MARGIN: f32 = 12.0;
+const TAB_BAR: f32 = 32.0;
+const GAP: f32 = 8.0;
+
+/// The height a part of the layout wants: None when it holds a flexible panel (or one
+/// not drawn yet), which then gets the room that is left.
+fn wanted<P: PanelKind>(tree: &Tree<P>, at: NodeIndex, heights: &[(P, f32)]) -> Option<f32> {
+    if at.0 >= tree.len() {
+        return None;
+    }
+    match &tree[at] {
+        Node::Leaf { tabs, active, .. } => {
+            let tab = tabs.get(active.0)?;
+            let h = heights.iter().find(|(p, _)| p == tab)?.1;
+            Some(TAB_BAR + h + 2.0)
+        }
+        Node::Vertical { .. } => Some(wanted(tree, at.left(), heights)? + GAP + wanted(tree, at.right(), heights)?),
+        Node::Horizontal { .. } => Some(wanted(tree, at.left(), heights)?.max(wanted(tree, at.right(), heights)?)),
+        Node::Empty => None,
+    }
+}
+
+/// Moves every top/bottom gap so content-sized parts get just their content's height
+/// and flexible ones the rest. Returns true when something moved.
+fn fit_heights<P: PanelKind>(tree: &mut Tree<P>, heights: &[(P, f32)]) -> bool {
+    let mut moved = false;
+    for i in 0..tree.len() {
+        let at = NodeIndex(i);
+        let Node::Vertical { rect, fraction } = &tree[at] else { continue };
+        let (total, old) = (rect.height(), *fraction);
+        if total < 40.0 {
+            continue;
+        }
+        let first = wanted(tree, at.left(), heights);
+        let second = wanted(tree, at.right(), heights);
+        let goal = match (first, second) {
+            (Some(a), None) => (a + GAP / 2.0) / total,
+            (None, Some(b)) => 1.0 - (b + GAP / 2.0) / total,
+            (Some(a), Some(b)) => a / (a + b),
+            (None, None) => continue,
+        }
+        .clamp(0.08, 0.92);
+        if (goal - old).abs() > 0.002 {
+            if let Node::Vertical { fraction, .. } = &mut tree[at] {
+                *fraction = goal;
+            }
+            moved = true;
+        }
+    }
+    moved
 }
 
 fn style(ui: &egui::Ui, theme: &MonetTheme) -> Style {
@@ -276,7 +337,7 @@ pub fn show<P: PanelKind, V: PanelPage<P>>(ui: &mut egui::Ui, theme: &MonetTheme
             ui.label(egui::RichText::new(t("All panels are closed. Open them from the Panels menu or pick a layout.")).color(theme.on_surface_variant));
         });
     } else {
-        let mut viewer = Viewer { page, _p: std::marker::PhantomData };
+        let mut viewer = Viewer { page, heights: Vec::new() };
         DockArea::new(&mut held.dock)
             .id(id.with("dock"))
             .style(style(ui, theme))
@@ -284,6 +345,9 @@ pub fn show<P: PanelKind, V: PanelPage<P>>(ui: &mut egui::Ui, theme: &MonetTheme
             .show_add_buttons(false)
             .tab_context_menus(false)
             .show_inside(ui, &mut viewer);
+        if fit_heights(held.dock.main_surface_mut(), &viewer.heights) {
+            ui.ctx().request_repaint();
+        }
     }
     save(name, &mut held);
     ui.ctx().data_mut(|d| d.insert_temp(id, held));
@@ -331,5 +395,30 @@ mod tests {
         let one: Saved<T> = Saved::Tabs { tabs: vec![T::B], active: 0 };
         assert!(one.to_dock().is_some());
         assert_eq!(Saved::from_dock(&DockState::<T>::new(vec![])), Saved::Tabs { tabs: vec![], active: 0 });
+    }
+
+    #[test]
+    fn content_panels_get_their_height_and_flexible_ones_the_rest() {
+        let mut dock = DockState::new(vec![T::A]);
+        let tree = dock.main_surface_mut();
+        let [_, low] = tree.split_below(NodeIndex::root(), 0.5, vec![T::B]);
+        tree.split_below(low, 0.5, vec![T::C]);
+        // Rectangles are filled in when drawn; give the two splits one.
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 1000.0));
+        if let Node::Vertical { rect: r, .. } = &mut tree[NodeIndex::root()] {
+            *r = rect;
+        }
+        if let Node::Vertical { rect: r, .. } = &mut tree[low] {
+            *r = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 500.0));
+        }
+        // A is flexible (no height), B and C want 100 and 300 of content.
+        assert!(fit_heights(tree, &[(T::B, 100.0), (T::C, 300.0)]));
+        let want_low = TAB_BAR + 102.0 + GAP + TAB_BAR + 302.0;
+        let Node::Vertical { fraction, .. } = tree[NodeIndex::root()] else { panic!() };
+        assert!((fraction - (1.0 - (want_low + GAP / 2.0) / 1000.0)).abs() < 0.001, "{}", fraction);
+        let Node::Vertical { fraction, .. } = tree[low] else { panic!() };
+        assert!((fraction - (TAB_BAR + 102.0) / (TAB_BAR + 102.0 + TAB_BAR + 302.0)).abs() < 0.001);
+        // Settled: nothing moves on the next frame.
+        assert!(!fit_heights(tree, &[(T::B, 100.0), (T::C, 300.0)]));
     }
 }

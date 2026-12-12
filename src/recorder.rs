@@ -540,6 +540,7 @@ pub fn restarts_buffer(old: &Config, new: &Config) -> bool {
         c.mouse_hotkeys = d.mouse_hotkeys.clone();
         c.beta_ui = d.beta_ui;
         c.wobbly_motion = d.wobbly_motion;
+        c.sidebar_side = d.sidebar_side;
         c
     };
     recording_view(old) != recording_view(new)
