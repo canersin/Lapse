@@ -415,6 +415,20 @@ pub fn render_storage_limit(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut 
             m3_setting_row(
                 ui,
                 theme,
+                t("Shrink old clips"),
+                t("Re-encodes old clips at a lower bitrate so they look almost the same and take far less space. Starred clips are skipped, nothing is deleted, and it only runs while no game is open."),
+                |ui| {
+                    m3_switch(ui, theme, &mut config.shrink_old_enabled);
+                    if config.shrink_old_enabled {
+                        let opts = NumberOpts { suffix: t(" days"), speed: 1.0, width: 84.0, ..Default::default() };
+                        m3_number_field_u32(ui, theme, "shrink_old_days", &mut config.shrink_old_days, 1..=365, opts);
+                    }
+                },
+            );
+            ui.separator();
+            m3_setting_row(
+                ui,
+                theme,
                 t("Delete old clips"),
                 t("Favorites and clips with a note or tag are always kept."),
                 |ui| {

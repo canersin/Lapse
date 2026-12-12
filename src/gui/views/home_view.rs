@@ -254,6 +254,10 @@ pub fn render_home(
 
             ui.add_space(20.0);
 
+            if crate::gui::views::week_summary::render(ui, theme, clips) {
+                ui.add_space(20.0);
+            }
+
             ui.horizontal(|ui| {
                 ui.label(RichText::new(t("Recent Clips")).size(18.0).strong().color(theme.on_surface));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

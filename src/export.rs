@@ -50,6 +50,104 @@ impl AudioFormat {
     }
 }
 
+/// A file size to hit, with an optional fixed resolution and frame rate
+/// (0 = chosen from the bitrate the size leaves).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct SizeTarget {
+    pub mb: u32,
+    pub height: u32,
+    pub fps: u32,
+    /// Re-encode until the file is close to `mb` (slower), instead of stopping at
+    /// the first result under it.
+    pub exact: bool,
+    /// Never larger than this (0 = `mb`).
+    pub max_mb: u32,
+}
+
+impl SizeTarget {
+    pub const DEFAULT: SizeTarget = SizeTarget { mb: 100, height: 0, fps: 0, exact: false, max_mb: 0 };
+
+    /// The hard limit in MB: at least the target.
+    pub fn ceiling_mb(self) -> u32 {
+        self.max_mb.max(self.mb).max(1)
+    }
+}
+
+/// The next bitrate scale for a size export, from the passes so far (scale, bytes), or
+/// None when the best one so far should be kept. Over the ceiling: go down. Under the
+/// target by more than 8% with `exact`: go up. At most four passes.
+fn next_size_scale(t: SizeTarget, passes: &[(f64, u64)]) -> Option<f64> {
+    let (scale, bytes) = *passes.last()?;
+    let mib = 1024.0 * 1024.0;
+    let (target, ceiling) = (t.mb.max(1) as f64 * mib, t.ceiling_mb() as f64 * mib);
+    let bytes = (bytes as f64).max(1.0);
+    if passes.len() >= 4 {
+        return None;
+    }
+    if bytes > ceiling {
+        return Some(scale * (ceiling * 0.93 / bytes).min(0.9));
+    }
+    // Going up after a pass that was too big would just land there again.
+    let went_over = passes.iter().any(|(_, b)| *b as f64 > ceiling);
+    // A higher bitrate that barely grew the file: the picture needs no more, so more
+    // passes would only take time (easy footage, or an encoder that caps itself).
+    let stalled = passes.len() >= 2 && bytes < passes[passes.len() - 2].1 as f64 * 1.1;
+    if t.exact && !went_over && !stalled && bytes < target * 0.92 {
+        return Some(scale * (target * 0.97 / bytes).min(3.0));
+    }
+    None
+}
+
+/// The pass to keep: the biggest one under the ceiling.
+fn best_size_pass(t: SizeTarget, passes: &[u64]) -> Option<usize> {
+    let ceiling = t.ceiling_mb() as u64 * 1024 * 1024;
+    passes.iter().enumerate().filter(|(_, b)| **b <= ceiling).max_by_key(|(_, b)| **b).map(|(i, _)| i)
+}
+
+/// What a size target turns into for one clip.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct SizePlan {
+    pub video_kbps: u32,
+    pub audio_kbps: u32,
+    pub height: u32,
+    pub fps: u32,
+}
+
+impl SizePlan {
+    /// Bits per pixel per frame: about 0.1 looks close to the original for game footage
+    /// with H.264, below about 0.03 blocks and smears show in motion.
+    pub fn bits_per_pixel(&self, source_aspect: f64) -> f64 {
+        let h = self.height as f64;
+        let w = h * source_aspect.max(0.1);
+        self.video_kbps as f64 * 1000.0 / (w * h * self.fps.max(1) as f64)
+    }
+}
+
+/// Audio for a size target: 128 kbps, or less when the size is very tight.
+const SIZE_AUDIO_KBPS: u32 = 128;
+
+/// Video bitrate, resolution and frame rate that make `duration` seconds fit `t`.
+/// `source_height` and `source_fps` cap the picture: a size never upscales.
+pub fn size_target_plan(t: SizeTarget, duration: f64, has_audio: bool, source_height: u32, source_fps: f64, scale: f64) -> SizePlan {
+    let target = t.mb.max(1) as f64 * 1024.0 * 1024.0 * 0.96;
+    let audio_kbps = if has_audio { SIZE_AUDIO_KBPS } else { 0 };
+    let (kbps, auto_h, auto_fps) = size_budget_plan(target, duration, has_audio, audio_kbps as f64, scale);
+    let cap_h = if source_height > 0 { source_height } else { u32::MAX };
+    let cap_fps = if source_fps > 0.0 { source_fps.round() as u32 } else { u32::MAX };
+    let height = if t.height > 0 { t.height } else { auto_h_for(kbps, auto_h) }.min(cap_h);
+    let fps = if t.fps > 0 { t.fps } else { auto_fps }.min(cap_fps).max(1);
+    SizePlan { video_kbps: kbps, audio_kbps, height, fps }
+}
+
+/// The automatic resolution, also reaching 1440p and 4K when the size leaves a lot.
+fn auto_h_for(kbps: u32, planned: u32) -> u32 {
+    match kbps {
+        k if k >= 25_000 => 2160,
+        k if k >= 12_000 => 1440,
+        _ => planned,
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ExportPreset {
     /// Stream copy: instant and lossless, but the cut snaps to the previous keyframe.
@@ -66,10 +164,20 @@ pub enum ExportPreset {
     Vertical,
     Gif,
     Audio(AudioFormat),
+    /// Re-encode to a file size the user picks.
+    Size(SizeTarget),
 }
 
 impl ExportPreset {
-    pub const ALL: [ExportPreset; 6] = [Self::Fast, Self::Precise, Self::Discord, Self::Vertical, Self::Gif, Self::Audio(AudioFormat::Mp3)];
+    pub const ALL: [ExportPreset; 7] = [
+        Self::Fast,
+        Self::Precise,
+        Self::Discord,
+        Self::Size(SizeTarget::DEFAULT),
+        Self::Vertical,
+        Self::Gif,
+        Self::Audio(AudioFormat::Mp3),
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -81,6 +189,7 @@ impl ExportPreset {
             Self::Vertical => "Vertical",
             Self::Gif => "GIF",
             Self::Audio(_) => "Audio",
+            Self::Size(_) => "Size",
         }
     }
 
@@ -94,6 +203,7 @@ impl ExportPreset {
             Self::Vertical => "9:16 video (1080x1920) for Shorts, TikTok and Reels. Move the frame to pick which part of the picture is kept.",
             Self::Gif => "Animated GIF (480p, 15 fps, no sound). Best for short moments.",
             Self::Audio(_) => "Audio only. Pick the format below.",
+            Self::Size(_) => "Shrinks the clip to the size you pick. See below what that does to the picture.",
         }
     }
 
@@ -569,6 +679,7 @@ fn output_suffix(preset: ExportPreset) -> &'static str {
         ExportPreset::Vertical => "vertical",
         ExportPreset::Gif => "gif",
         ExportPreset::Audio(_) => "audio",
+        ExportPreset::Size(_) => "small",
         _ => "trim",
     }
 }
@@ -576,7 +687,7 @@ fn output_suffix(preset: ExportPreset) -> &'static str {
 /// The clip name without the `_trim_143005`-style endings earlier exports added, so
 /// editing an edited clip doesn't make the name longer every time.
 fn base_stem(stem: &str) -> &str {
-    const SUFFIXES: [&str; 7] = ["trim", "discord", "streamable", "web", "vertical", "gif", "audio"];
+    const SUFFIXES: [&str; 8] = ["trim", "discord", "streamable", "web", "vertical", "gif", "audio", "small"];
     let mut stem = stem;
     while let Some((rest, stamp)) = stem.rsplit_once('_') {
         let Some((rest, suffix)) = rest.rsplit_once('_') else { break };
@@ -735,13 +846,18 @@ fn size_limit(preset: ExportPreset) -> Option<u64> {
 fn size_audio_bitrate(preset: ExportPreset) -> Option<&'static str> {
     match preset {
         ExportPreset::Discord => Some("96k"),
-        ExportPreset::Streamable | ExportPreset::Web => Some("128k"),
+        ExportPreset::Streamable | ExportPreset::Web | ExportPreset::Size(_) => Some("128k"),
         _ => None,
     }
 }
 
-fn size_plan(preset: ExportPreset, duration: f64, has_audio: bool, scale: f64) -> (u32, u32, u32) {
+fn size_plan(preset: ExportPreset, input: &Path, duration: f64, has_audio: bool, scale: f64) -> (u32, u32, u32) {
     match preset {
+        ExportPreset::Size(t) => {
+            let (_, h) = probe_video_dimensions(input);
+            let p = size_target_plan(t, duration, has_audio, h, probe_fps(input), scale);
+            (p.video_kbps, p.height, p.fps)
+        }
         ExportPreset::Streamable => streamable_plan(duration, has_audio, scale),
         ExportPreset::Web => web_plan(duration, has_audio, scale),
         _ => discord_plan(duration, has_audio, scale),
@@ -977,6 +1093,21 @@ fn push_audio(args: &mut Vec<String>, out: &AudioOut, codec: &[&str]) {
             args.extend(["-filter_complex".into(), graph.clone(), "-map".into(), "[aout]".into()]);
             args.extend(codec.iter().map(|s| s.to_string()));
         }
+    }
+}
+
+/// Frame rate of the first video stream, 0 when unknown.
+pub fn probe_fps(input: &Path) -> f64 {
+    let out = crate::utils::ffprobe_cmd()
+        .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate", "-of", "csv=p=0"])
+        .arg(input)
+        .stdin(Stdio::null())
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    match out.split_once('/') {
+        Some((n, d)) => n.parse::<f64>().unwrap_or(0.0) / d.parse::<f64>().unwrap_or(1.0).max(1.0),
+        None => out.parse().unwrap_or(0.0),
     }
 }
 
@@ -1309,7 +1440,7 @@ pub fn build_args_with_overlays(
         (vw, vh)
     };
 
-    let reencodes = matches!(req.preset, ExportPreset::Precise | ExportPreset::Discord | ExportPreset::Streamable | ExportPreset::Web | ExportPreset::Vertical)
+    let reencodes = matches!(req.preset, ExportPreset::Precise | ExportPreset::Discord | ExportPreset::Streamable | ExportPreset::Web | ExportPreset::Vertical | ExportPreset::Size(_))
         || (req.preset == ExportPreset::Fast && (effective_crop.is_some() || !overlays.is_empty()));
     let vaapi = !cfg!(windows) && encoder == H264Encoder::Vaapi && reencodes;
     if vaapi {
@@ -1389,7 +1520,7 @@ pub fn build_args_with_overlays(
         }
     }
 
-    let single_track = matches!(req.preset, ExportPreset::Discord | ExportPreset::Streamable | ExportPreset::Web | ExportPreset::Vertical | ExportPreset::Audio(_));
+    let single_track = matches!(req.preset, ExportPreset::Discord | ExportPreset::Streamable | ExportPreset::Web | ExportPreset::Vertical | ExportPreset::Audio(_) | ExportPreset::Size(_));
     let has_sound_overlays = req.preset != ExportPreset::Gif
         && overlays.iter().any(|o| match &o.kind {
             OverlayKind::Audio { .. } => true,
@@ -1471,8 +1602,8 @@ pub fn build_args_with_overlays(
                 enc_filters.push("scale=1080:1920:flags=lanczos".into());
                 video_encode_args_for(encoder, &mut args, &mut enc_filters, Some(20), None);
             }
-            ExportPreset::Discord | ExportPreset::Streamable | ExportPreset::Web => {
-                let (video_kbps, height, fps) = size_plan(req.preset, duration, audio != AudioOut::None, scale);
+            ExportPreset::Discord | ExportPreset::Streamable | ExportPreset::Web | ExportPreset::Size(_) => {
+                let (video_kbps, height, fps) = size_plan(req.preset, &req.input, duration, audio != AudioOut::None, scale);
                 graph_parts.push(format!("{}scale=-2:'min({},ih)',fps={}[vfinal]", cur_v, height, fps));
                 cur_v = "[vfinal]".to_string();
                 enc_filters.push(format!("scale=-2:'min({},ih)'", height));
@@ -1554,8 +1685,8 @@ pub fn build_args_with_overlays(
                 push_audio(&mut args, &audio, &["-c:a", "aac", "-b:a", "192k"]);
                 video_encode_args_for(encoder, &mut args, &mut filters, Some(18), None);
             }
-            ExportPreset::Discord | ExportPreset::Streamable | ExportPreset::Web => {
-                let (video_kbps, height, fps) = size_plan(req.preset, duration, audio != AudioOut::None, scale);
+            ExportPreset::Discord | ExportPreset::Streamable | ExportPreset::Web | ExportPreset::Size(_) => {
+                let (video_kbps, height, fps) = size_plan(req.preset, &req.input, duration, audio != AudioOut::None, scale);
                 filters.push(format!("scale=-2:'min({},ih)'", height));
                 filters.push(format!("fps={}", fps));
                 video_encode_args_for(encoder, &mut args, &mut filters, None, Some(video_kbps));
@@ -1600,21 +1731,66 @@ fn temp_output(output: &Path) -> PathBuf {
     output.with_file_name(format!(".{}.part.{}", name, output.extension().and_then(|e| e.to_str()).unwrap_or("mp4")))
 }
 
+/// A copy that keeps every audio track separate keeps their names too, so the trimmer
+/// and later exports still know which track is the game or the mic.
+fn keep_track_names(req: &ExportRequest, tracks: usize) {
+    let names = crate::tracks::load_for(&req.input, 0);
+    let single = matches!(req.preset, ExportPreset::Discord | ExportPreset::Streamable | ExportPreset::Web | ExportPreset::Vertical | ExportPreset::Audio(_) | ExportPreset::Size(_));
+    if names.len() == tracks && req.overlays.is_empty() && plan_audio(&req.audio, tracks, single) == AudioOut::AllTracks {
+        if let Ok(json) = serde_json::to_vec_pretty(&names) {
+            let _ = std::fs::write(crate::tracks::path_for_clip(&req.output), json);
+        }
+    }
+}
+
+/// A size export: passes are planned from the ones before (see `next_size_scale`).
+fn start_size(req: ExportRequest, target: SizeTarget) -> ExportJob {
+    let duration = (req.end - req.start).max(0.05);
+    let output = req.output.clone();
+    let mut req = req;
+    let mut tracks = None;
+    let mut scales: Vec<f64> = Vec::new();
+    run_adaptive_job(duration, output.clone(), move |done| {
+        let tracks = *tracks.get_or_insert_with(|| {
+            let n = audio_stream_count(&req.input);
+            keep_track_names(&req, n);
+            // Later passes only change the bitrate: the picture size and frame rate of
+            // the first plan stay, so the passes can be compared.
+            let has_audio = plan_audio(&req.audio, n, true) != AudioOut::None;
+            let (_, h) = probe_video_dimensions(&req.input);
+            let p = size_target_plan(target, duration, has_audio, h, probe_fps(&req.input), 1.0);
+            req.preset = ExportPreset::Size(SizeTarget { height: p.height, fps: p.fps, ..target });
+            n
+        });
+        let passes: Vec<(f64, u64)> = scales.iter().cloned().zip(done.iter().map(|(_, b)| *b)).collect();
+        let scale = if done.is_empty() { Some(1.0) } else { next_size_scale(target, &passes) };
+        match scale {
+            Some(scale) => {
+                let file = temp_output(&output).with_extension(format!("{}.mp4", done.len()));
+                scales.push(scale);
+                Next::Encode { args: build_args(&req, tracks, scale, &file), file }
+            }
+            None => match best_size_pass(target, &done.iter().map(|(_, b)| *b).collect::<Vec<_>>()) {
+                Some(i) => Next::Keep(done[i].0.clone()),
+                None => Next::Fail(format!(
+                    "couldn't get it under {} MB; pick a lower resolution or frame rate",
+                    target.ceiling_mb()
+                )),
+            },
+        }
+    })
+}
+
 pub fn start(req: ExportRequest) -> ExportJob {
+    if let ExportPreset::Size(target) = req.preset {
+        return start_size(req, target);
+    }
     let duration = (req.end - req.start).max(0.05);
     let output = req.output.clone();
     let limit = size_limit(req.preset);
     run_job(duration, output, move |tmp| {
         let tracks = audio_stream_count(&req.input);
-        // A copy that keeps every audio track separate keeps their names too, so the
-        // trimmer and later exports still know which track is the game or the mic.
-        let names = crate::tracks::load_for(&req.input, 0);
-        let single = matches!(req.preset, ExportPreset::Discord | ExportPreset::Streamable | ExportPreset::Web | ExportPreset::Vertical | ExportPreset::Audio(_));
-        if names.len() == tracks && req.overlays.is_empty() && plan_audio(&req.audio, tracks, single) == AudioOut::AllTracks {
-            if let Ok(json) = serde_json::to_vec_pretty(&names) {
-                let _ = std::fs::write(crate::tracks::path_for_clip(&req.output), json);
-            }
-        }
+        keep_track_names(&req, tracks);
         // Discord and Streamable exports retry with a smaller budget if the first attempt is too big.
         let scales: &[f64] = if limit.is_some() { &[1.0, 0.85, 0.7] } else { &[1.0] };
         scales.iter().map(|scale| build_args(&req, tracks, *scale, tmp)).collect()
@@ -1630,18 +1806,80 @@ pub(crate) fn run_job(
     attempts: impl FnOnce(&Path) -> Vec<Vec<String>> + Send + 'static,
     good_enough: impl Fn(u64) -> bool + Send + 'static,
 ) -> ExportJob {
+    let tmp = temp_output(&output);
+    let mut attempts = Some(attempts);
+    let mut list: Vec<Vec<String>> = Vec::new();
+    run_adaptive_job(duration, output, move |done| {
+        if let Some(build) = attempts.take() {
+            list = build(&tmp);
+        }
+        match done.last() {
+            None => Next::Encode { args: list[0].clone(), file: tmp.clone() },
+            Some((_, bytes)) if !good_enough(*bytes) && done.len() < list.len() => {
+                Next::Encode { args: list[done.len()].clone(), file: tmp.clone() }
+            }
+            Some(_) => Next::Keep(tmp.clone()),
+        }
+    })
+}
+
+/// What an adaptive job does after each pass.
+pub(crate) enum Next {
+    /// Run ffmpeg with `args`, which write `file`.
+    Encode { args: Vec<String>, file: PathBuf },
+    /// Finish with this earlier result.
+    Keep(PathBuf),
+    Fail(String),
+}
+
+fn remove_all(files: &[PathBuf]) {
+    for f in files {
+        let _ = std::fs::remove_file(f);
+    }
+}
+
+/// Like `run_job`, but `decide` sees every finished pass (file, bytes) and picks the
+/// next step, so a pass can be planned from the results before it and an earlier,
+/// better result can be kept.
+pub(crate) fn run_adaptive_job(
+    duration: f64,
+    output: PathBuf,
+    mut decide: impl FnMut(&[(PathBuf, u64)]) -> Next + Send + 'static,
+) -> ExportJob {
     let state = Arc::new(Mutex::new(ExportState::Running { fraction: 0.0, pass: 1 }));
     let child_slot: Arc<Mutex<Option<Child>>> = Arc::new(Mutex::new(None));
     let job = ExportJob { state: Arc::clone(&state), child: Arc::clone(&child_slot) };
 
     std::thread::spawn(move || {
-        let tmp = temp_output(&output);
-        let attempts = attempts(&tmp);
-        let count = attempts.len();
-
-        for (pass, args) in attempts.into_iter().enumerate() {
+        let mut done: Vec<(PathBuf, u64)> = Vec::new();
+        let mut written: Vec<PathBuf> = Vec::new();
+        loop {
+            let (args, file) = match decide(&done) {
+                Next::Encode { args, file } => (args, file),
+                Next::Keep(file) => {
+                    let others: Vec<PathBuf> = written.iter().filter(|f| **f != file).cloned().collect();
+                    remove_all(&others);
+                    if std::fs::rename(&file, &output).is_err() {
+                        *state.lock().unwrap() = ExportState::Failed("could not move the exported file into place".into());
+                        return;
+                    }
+                    crate::clip_index::index().refresh();
+                    let bytes = std::fs::metadata(&output).map(|m| m.len()).unwrap_or(0);
+                    *state.lock().unwrap() = ExportState::Done { path: output.clone(), bytes };
+                    return;
+                }
+                Next::Fail(msg) => {
+                    remove_all(&written);
+                    *state.lock().unwrap() = ExportState::Failed(msg);
+                    return;
+                }
+            };
+            if !written.contains(&file) {
+                written.push(file.clone());
+            }
+            let pass = done.len();
             if matches!(*state.lock().unwrap(), ExportState::Cancelled) {
-                let _ = std::fs::remove_file(&tmp);
+                remove_all(&written);
                 return;
             }
             let spawned = crate::utils::ffmpeg_cmd()
@@ -1694,27 +1932,18 @@ pub(crate) fn run_job(
             let status = child_slot.lock().unwrap().take().and_then(|mut c| c.wait().ok());
 
             if matches!(*state.lock().unwrap(), ExportState::Cancelled) {
-                let _ = std::fs::remove_file(&tmp);
+                remove_all(&written);
                 return;
             }
             if !status.map(|s| s.success()).unwrap_or(false) {
-                let _ = std::fs::remove_file(&tmp);
+                remove_all(&written);
                 let msg = err_text.lock().map(|t| t.clone()).unwrap_or_default();
                 *state.lock().unwrap() = ExportState::Failed(if msg.is_empty() { "ffmpeg failed".into() } else { msg });
                 return;
             }
 
-            let bytes = std::fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
-            if !good_enough(bytes) && pass + 1 < count {
-                continue;
-            }
-            if std::fs::rename(&tmp, &output).is_err() {
-                *state.lock().unwrap() = ExportState::Failed("could not move the exported file into place".into());
-                return;
-            }
-            crate::clip_index::index().refresh();
-            *state.lock().unwrap() = ExportState::Done { path: output.clone(), bytes };
-            return;
+            let bytes = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
+            done.push((file, bytes));
         }
     });
     job
@@ -2604,5 +2833,53 @@ mod tests {
         let out = default_output(Path::new("/nowhere/Fortnite_2026-12-03_02-20-45_trim_010101_trim_020202.mp4"), ExportPreset::Fast);
         let name = out.file_name().unwrap().to_str().unwrap();
         assert!(name.starts_with("Fortnite_2026-12-03_02-20-45_trim_") && name.len() == "Fortnite_2026-12-03_02-20-45_trim_000000.mp4".len(), "{}", name);
+    }
+
+    #[test]
+    fn size_target_fits_and_never_upscales() {
+        // 100 MB for 60 s with sound: about 13 Mbps of video, enough for 1440p60.
+        let p = size_target_plan(SizeTarget { mb: 100, height: 0, fps: 0, ..SizeTarget::DEFAULT }, 60.0, true, 2160, 60.0, 1.0);
+        assert_eq!(p.audio_kbps, 128);
+        assert!((12_000..14_000).contains(&p.video_kbps), "{:?}", p);
+        assert_eq!((p.height, p.fps), (1440, 60));
+        // A 1080p30 source is never scaled or sped up.
+        let p = size_target_plan(SizeTarget { mb: 100, height: 0, fps: 0, ..SizeTarget::DEFAULT }, 60.0, true, 1080, 30.0, 1.0);
+        assert_eq!((p.height, p.fps), (1080, 30));
+        // Fixed choices win, still capped by the source.
+        let p = size_target_plan(SizeTarget { mb: 100, height: 720, fps: 30, ..SizeTarget::DEFAULT }, 60.0, false, 2160, 60.0, 1.0);
+        assert_eq!((p.height, p.fps, p.audio_kbps), (720, 30, 0));
+        let p = size_target_plan(SizeTarget { mb: 100, height: 2160, fps: 60, ..SizeTarget::DEFAULT }, 60.0, false, 1080, 30.0, 1.0);
+        assert_eq!((p.height, p.fps), (1080, 30));
+        // 2 GB of 10 minutes into 100 MB: about 1.2 Mbps, 720p30 or lower.
+        let p = size_target_plan(SizeTarget { mb: 100, height: 0, fps: 0, ..SizeTarget::DEFAULT }, 600.0, true, 2160, 60.0, 1.0);
+        assert!(p.height <= 720 && p.fps == 30, "{:?}", p);
+        assert!(p.bits_per_pixel(16.0 / 9.0) < 0.05);
+        assert_eq!(default_output(Path::new("/nowhere/a.mp4"), ExportPreset::Size(SizeTarget::DEFAULT)).file_name().unwrap().to_string_lossy().contains("_small_"), true);
+    }
+
+    #[test]
+    fn size_passes_go_down_over_the_ceiling_and_up_only_when_asked() {
+        let mb = 1024 * 1024;
+        let t = SizeTarget { mb: 100, max_mb: 105, ..SizeTarget::DEFAULT };
+        // Under the target: done unless "exact" is on.
+        assert_eq!(next_size_scale(t, &[(1.0, 70 * mb)]), None);
+        let exact = SizeTarget { exact: true, ..t };
+        let up = next_size_scale(exact, &[(1.0, 70 * mb)]).unwrap();
+        assert!((up - 97.0 / 70.0).abs() < 0.01, "{}", up);
+        // Close enough (within 8%): stop.
+        assert_eq!(next_size_scale(exact, &[(1.0, 70 * mb), (1.39, 95 * mb)]), None);
+        // Over the ceiling: down, and never up again afterwards.
+        let down = next_size_scale(exact, &[(1.0, 70 * mb), (1.39, 120 * mb)]).unwrap();
+        assert!(down < 1.39 * 0.9);
+        assert_eq!(next_size_scale(exact, &[(1.0, 70 * mb), (1.39, 120 * mb), (1.1, 80 * mb)]), None);
+        // A pass that barely grew after going up: stop.
+        assert_eq!(next_size_scale(exact, &[(1.0, 70 * mb), (1.39, 74 * mb)]), None);
+        // Four passes at most.
+        assert_eq!(next_size_scale(t, &[(1.0, 200 * mb), (0.5, 200 * mb), (0.3, 200 * mb), (0.2, 200 * mb)]), None);
+        // The biggest result under the ceiling is kept; none under it means failure.
+        assert_eq!(best_size_pass(t, &[70 * mb, 120 * mb, 104 * mb]), Some(2));
+        assert_eq!(best_size_pass(t, &[120 * mb, 110 * mb]), None);
+        // The ceiling is never below the target.
+        assert_eq!(SizeTarget { mb: 100, max_mb: 50, ..SizeTarget::DEFAULT }.ceiling_mb(), 100);
     }
 }

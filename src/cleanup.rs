@@ -11,7 +11,8 @@ pub struct CleanupResult {
     pub freed_bytes: u64,
 }
 
-fn collect(dir: &Path, depth: usize, out: &mut Vec<(PathBuf, u64, SystemTime)>) {
+/// Video files in the clip folder and its game folders: (path, bytes, modified).
+pub(crate) fn collect(dir: &Path, depth: usize, out: &mut Vec<(PathBuf, u64, SystemTime)>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
         if entry.file_name().to_string_lossy().starts_with('.') {

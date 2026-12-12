@@ -14,6 +14,7 @@ pub mod settings_view;
 pub mod share_menu;
 pub mod sync_view;
 pub mod trimmer;
+pub mod week_summary;
 pub mod welcome_view;
 
 pub use about_view::*;

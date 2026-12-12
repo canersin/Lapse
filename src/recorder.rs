@@ -180,6 +180,24 @@ fn kms_capture_available() -> bool {
     false
 }
 
+/// Steam Gaming Mode (gamescope as the whole session).
+pub fn in_gamescope_session() -> bool {
+    gamescope_from(std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref(), std::env::var("WAYLAND_DISPLAY").ok().as_deref())
+}
+
+/// SteamOS ships a gamescope portal that shares the screen without a dialog; other
+/// gamescope sessions (Bazzite, CachyOS) have none and need monitor capture.
+fn gamescope_portal_installed() -> bool {
+    ["/usr/share", "/usr/local/share"]
+        .iter()
+        .any(|d| std::path::Path::new(d).join("xdg-desktop-portal/portals/gamescope.portal").exists())
+}
+
+fn gamescope_from(desktop: Option<&str>, wayland: Option<&str>) -> bool {
+    desktop.is_some_and(|d| d.split(':').any(|p| p.eq_ignore_ascii_case("gamescope")))
+        || wayland.is_some_and(|w| w.starts_with("gamescope"))
+}
+
 /// True unless the monitor list is readable and lacks `name`.
 fn monitor_connected(name: &str) -> bool {
     let monitors = crate::hardware::monitor::get_monitors();
@@ -865,7 +883,7 @@ impl Recorder {
     }
 
     fn resolve_target_monitor(&self) -> String {
-        if !kms_capture_available() {
+        if !kms_capture_available() || (in_gamescope_session() && gamescope_portal_installed()) {
             return "portal".to_string();
         }
         if let Some(m) = self.game_monitor() {
@@ -1652,6 +1670,16 @@ impl Recorder {
 
 #[cfg(test)]
 mod tests {
+    use super::gamescope_from;
+
+    #[test]
+    fn gaming_mode_records_through_the_portal() {
+        assert!(gamescope_from(Some("gamescope"), None));
+        assert!(gamescope_from(Some("KDE"), Some("gamescope-0")));
+        assert!(!gamescope_from(Some("KDE"), Some("wayland-0")));
+        assert!(!gamescope_from(None, None));
+    }
+
     use super::*;
 
     #[test]

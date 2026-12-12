@@ -526,6 +526,36 @@ pub fn run_daemon() -> anyhow::Result<()> {
         }
     });
 
+    // Shrinking old clips: every 30 minutes, only while no game is open.
+    let recorder_shrink = Arc::clone(&recorder);
+    std::thread::spawn(move || {
+        if let Ok(cfg) = Config::load() {
+            crate::shrink::remove_leftovers(&cfg.save_path);
+        }
+        let game_open = move || match recorder_shrink.lock() {
+            Ok(mut rec) => rec.status().game.is_some(),
+            Err(_) => true,
+        };
+        std::thread::sleep(Duration::from_secs(120));
+        loop {
+            if let Some(cfg) = Config::load().ok().filter(|c| c.shrink_old_enabled) {
+                if !game_open() {
+                    let r = crate::shrink::run(&cfg, &game_open, |path, outcome| {
+                        eprintln!("[shrink] {}: {:?}", path.display(), outcome);
+                    });
+                    if r.shrunk > 0 {
+                        crate::utils::send_notification(
+                            "Lapse",
+                            &format!("Shrank {} old clip(s), saved {:.1} GB", r.shrunk, r.saved_bytes as f64 / 1024.0 / 1024.0 / 1024.0),
+                            "drive-harddisk",
+                        );
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_secs(1800));
+        }
+    });
+
     // Finish recordings cleanly when the session logs out or the service is stopped.
     #[cfg(unix)]
     {

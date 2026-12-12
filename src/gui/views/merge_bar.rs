@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use crate::clip_index::ClipMetadata;
+use crate::merge::{Montage, Transition};
 use crate::export::{ExportJob, ExportState};
 use crate::gui::components::button::m3_small_button;
 use crate::gui::components::button::{m3_danger_button, m3_filled_button, m3_outlined_button, m3_tonal_button};
@@ -28,6 +29,8 @@ struct MergeUi {
     /// In the order the user picked them; that is the order in the merged video.
     selected: Vec<PathBuf>,
     job: Option<ExportJob>,
+    /// Transition and music for the merge (a plain join by default).
+    montage: Montage,
 }
 
 static STATE: Mutex<Option<MergeUi>> = Mutex::new(None);
@@ -154,8 +157,9 @@ pub fn render_bar(ui: &mut egui::Ui, theme: &MonetTheme, clips: &[ClipMetadata],
                             });
                         }
                         if mode == Mode::Merge {
+                            let label = if with(|s| s.montage.is_plain()) { t("Merge") } else { t("Make montage") };
                             ui.add_enabled_ui(count >= 2, |ui| {
-                                if m3_filled_button(ui, theme, t("Merge")).clicked() {
+                                if m3_filled_button(ui, theme, label).clicked() {
                                     start_merge(clips);
                                 }
                             });
@@ -279,6 +283,10 @@ pub fn render_bar(ui: &mut egui::Ui, theme: &MonetTheme, clips: &[ClipMetadata],
             });
 
             let (still_selecting, selected_paths) = with(|s| (s.selecting, s.selected.clone()));
+            if still_selecting && mode == Mode::Merge {
+                ui.add_space(4.0);
+                montage_options(ui, theme);
+            }
             if still_selecting && mode == Mode::Merge && selected_paths.len() >= 2 {
                 ui.add_space(4.0);
                 egui::ScrollArea::horizontal().auto_shrink([false; 2]).show(ui, |ui| {
@@ -340,6 +348,56 @@ mod tests {
     }
 }
 
+/// Transition and music pickers shown while choosing clips to merge.
+fn montage_options(ui: &mut egui::Ui, theme: &MonetTheme) {
+    let mut montage = with(|s| s.montage.clone());
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(t("Transition")).size(12.5).color(theme.on_surface_variant));
+        crate::gui::components::dropdown::m3_dropdown_sized(ui, theme, "lapse_montage_transition", t(montage.transition.label()), 170.0, 30.0, |ui| {
+            for tr in Transition::ALL {
+                if ui.selectable_label(montage.transition == tr, t(tr.label())).clicked() {
+                    montage.transition = tr;
+                }
+            }
+        });
+        ui.add_space(12.0);
+        ui.label(RichText::new(t("Music")).size(12.5).color(theme.on_surface_variant));
+        match montage.music.clone() {
+            Some(path) => {
+                let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+                ui.label(RichText::new(truncate_name(&name)).size(12.5).color(theme.on_surface)).on_hover_text(name);
+                ui.add(egui::Slider::new(&mut montage.music_volume, 0.0..=1.0).show_value(false))
+                    .on_hover_text(format!("{} {:.0}%", t("Music volume"), montage.music_volume * 100.0));
+                if m3_small_button(ui, theme, "×").on_hover_text(t("Remove the music")).clicked() {
+                    montage.music = None;
+                }
+            }
+            None => {
+                if m3_small_button(ui, theme, t("Add music…")).on_hover_text(t("A song played under the clips; it fades out at the end")).clicked() {
+                    montage.music = pick_music();
+                }
+            }
+        }
+    });
+    with(|s| s.montage = montage);
+}
+
+fn pick_music() -> Option<PathBuf> {
+    let exts: Vec<String> = ["mp3", "ogg", "opus", "wav", "flac", "m4a", "aac"].iter().flat_map(|e| [e.to_string(), e.to_uppercase()]).collect();
+    let start = dirs_music();
+    rfd::FileDialog::new()
+        .set_title(t("Choose music for the montage"))
+        .set_directory(start)
+        .add_filter(t("Audio"), &exts)
+        .pick_file()
+}
+
+fn dirs_music() -> PathBuf {
+    directories::UserDirs::new()
+        .and_then(|d| d.audio_dir().map(|p| p.to_path_buf()))
+        .unwrap_or_else(|| directories::UserDirs::new().map(|d| d.home_dir().to_path_buf()).unwrap_or_default())
+}
+
 fn start_merge(clips: &[ClipMetadata]) {
     with(|s| {
         let inputs: Vec<(PathBuf, f64)> = s
@@ -348,8 +406,8 @@ fn start_merge(clips: &[ClipMetadata]) {
             .map(|p| (p.clone(), clips.iter().find(|c| &c.path == p).map(|c| c.duration_secs).unwrap_or(0.0)))
             .collect();
         if let Some(first) = inputs.first() {
-            let output = crate::merge::default_output(&first.0);
-            s.job = Some(crate::merge::start(inputs, output));
+            let output = if s.montage.is_plain() { crate::merge::default_output(&first.0) } else { crate::merge::montage_output(&first.0) };
+            s.job = Some(crate::merge::start_montage(inputs, output, s.montage.clone()));
         }
         s.selecting = false;
         s.selected.clear();

@@ -1,9 +1,10 @@
-//! Raw keyboard shortcuts for Wayland, where X11 grabs and the portal are unreliable.
+//! Raw keyboard shortcuts for Wayland, where X11 grabs and the portal are unreliable,
+//! and mouse button shortcuts (middle and side buttons) everywhere.
 
 use super::HotkeyEvent;
 use crate::config::Config;
 use global_hotkey::hotkey::Code;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Read;
 use std::path::PathBuf;
@@ -108,6 +109,10 @@ const KEY_F19: u16 = 189;
 const KEY_F20: u16 = 190;
 const KEY_SCROLLLOCK: u16 = 70;
 
+const BTN_LEFT: u16 = 272;
+/// Middle, side ("back"), extra ("forward"), forward, back: the buttons a shortcut can use.
+const MOUSE_BUTTONS: std::ops::RangeInclusive<u16> = 274..=278;
+
 const MOD_ALT: usize = 0;
 const MOD_CTRL: usize = 1;
 const MOD_SHIFT: usize = 2;
@@ -115,9 +120,21 @@ const MOD_META: usize = 3;
 
 #[derive(Default)]
 struct Settings {
+    /// Read keyboards (key shortcuts).
     enabled: bool,
     bindings: Vec<(HotkeyEvent, Code, u32)>,
+    /// (action, mouse button, modifier bits); mice are read when this isn't empty.
+    mouse: Vec<(HotkeyEvent, u16, u32)>,
 }
+
+impl Settings {
+    fn reads_anything(&self) -> bool {
+        self.enabled || !self.mouse.is_empty()
+    }
+}
+
+/// Modifier keys held on each device, so Ctrl on the keyboard counts for a mouse button.
+type HeldMods = Arc<Mutex<HashMap<PathBuf, u32>>>;
 
 #[derive(Default)]
 struct Held {
@@ -260,18 +277,14 @@ fn has_bit(words: &str, bit: usize) -> bool {
         .unwrap_or(false)
 }
 
-fn keyboard_blocks(devices: &str) -> impl Iterator<Item = &str> {
-    devices.split("\n\n").filter(|block| {
-        block
-            .lines()
-            .find_map(|l| l.strip_prefix("B: KEY="))
-            .map(|bits| has_bit(bits, KEY_A as usize))
-            .unwrap_or(false)
-    })
-}
-
-fn find_keyboards(devices: &str) -> Vec<PathBuf> {
-    keyboard_blocks(devices)
+/// Keyboards, and mice when `mice` is set.
+fn find_devices(devices: &str, mice: bool) -> Vec<PathBuf> {
+    devices
+        .split("\n\n")
+        .filter(|block| {
+            let bits = block.lines().find_map(|l| l.strip_prefix("B: KEY=")).unwrap_or("");
+            has_bit(bits, KEY_A as usize) || (mice && has_bit(bits, BTN_LEFT as usize))
+        })
         .filter_map(|block| {
             let handlers = block.lines().find_map(|l| l.strip_prefix("H: Handlers="))?;
             let event = handlers
@@ -282,11 +295,24 @@ fn find_keyboards(devices: &str) -> Vec<PathBuf> {
         .collect()
 }
 
+/// The action bound to a press of `code` (a key or a mouse button) with `mods` held.
+fn action_for(settings: &Settings, code: u16, mods: u32) -> Option<HotkeyEvent> {
+    if MOUSE_BUTTONS.contains(&code) {
+        return settings.mouse.iter().find(|(_, b, m)| *b == code && *m == mods).map(|(e, _, _)| *e);
+    }
+    if !settings.enabled {
+        return None;
+    }
+    let key = key_code(code)?;
+    settings.bindings.iter().find(|(_, bound, m)| *bound == key && *m == mods).map(|(e, _, _)| *e)
+}
+
 fn watch(
     path: PathBuf,
     settings: Arc<Mutex<Settings>>,
     tx: Sender<HotkeyEvent>,
     watching: Arc<Mutex<HashSet<PathBuf>>>,
+    held_mods: HeldMods,
 ) {
     std::thread::spawn(move || {
         if let Ok(mut file) = File::open(&path) {
@@ -300,29 +326,20 @@ fn watch(
                     continue;
                 }
                 if held.update(code, value == 1) {
+                    held_mods.lock().unwrap_or_else(|e| e.into_inner()).insert(path.clone(), held.bits());
                     continue;
                 }
                 if value != 1 {
                     continue;
                 }
-                let Some(key) = key_code(code) else { continue };
-                let event = {
-                    let settings = settings.lock().unwrap_or_else(|e| e.into_inner());
-                    if !settings.enabled {
-                        None
-                    } else {
-                        settings
-                            .bindings
-                            .iter()
-                            .find(|(_, bound, mods)| *bound == key && *mods == held.bits())
-                            .map(|(event, _, _)| *event)
-                    }
-                };
+                let mods = held_mods.lock().unwrap_or_else(|e| e.into_inner()).values().fold(0, |a, b| a | b);
+                let event = action_for(&settings.lock().unwrap_or_else(|e| e.into_inner()), code, mods);
                 if let Some(event) = event {
                     let _ = tx.send(event);
                 }
             }
         }
+        held_mods.lock().unwrap_or_else(|e| e.into_inner()).remove(&path);
         watching
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -340,18 +357,19 @@ impl KeyboardHotkeys {
         let shared = Arc::clone(&settings);
         std::thread::spawn(move || {
             let watching: Arc<Mutex<HashSet<PathBuf>>> = Arc::default();
+            let held_mods: HeldMods = Arc::default();
             loop {
-                let enabled = shared.lock().map(|s| s.enabled).unwrap_or(false);
+                let (enabled, mice) = shared.lock().map(|s| (s.reads_anything(), !s.mouse.is_empty())).unwrap_or((false, false));
                 if enabled {
                     let devices =
                         std::fs::read_to_string("/proc/bus/input/devices").unwrap_or_default();
-                    for path in find_keyboards(&devices) {
+                    for path in find_devices(&devices, mice) {
                         if watching
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())
                             .insert(path.clone())
                         {
-                            watch(path, Arc::clone(&shared), tx.clone(), Arc::clone(&watching));
+                            watch(path, Arc::clone(&shared), tx.clone(), Arc::clone(&watching), Arc::clone(&held_mods));
                         }
                     }
                 }
@@ -371,6 +389,12 @@ impl KeyboardHotkeys {
         } else {
             Vec::new()
         };
+        settings.mouse = cfg
+            .mouse_hotkeys
+            .iter()
+            .filter(|m| cfg.extra_hotkeys || matches!(m.action, HotkeyEvent::SaveReplay | HotkeyEvent::ToggleRecord))
+            .map(|m| (m.action, m.button, m.mods))
+            .collect();
     }
 }
 
@@ -381,11 +405,28 @@ mod tests {
     const DEVICES: &str = "I: Bus=0011 Vendor=0001 Product=0001 Version=ab41\nN: Name=\"AT Translated Set 2 keyboard\"\nH: Handlers=sysrq kbd leds event3 \nB: EV=120013\nB: KEY=402000000 3803078f800d001 feffffdfffefffff fffffffffffffffe\n\nI: Bus=0003 Vendor=046d Product=c52b Version=0111\nN: Name=\"Logitech USB Receiver Mouse\"\nH: Handlers=mouse0 event4 \nB: EV=17\nB: KEY=ffff0000 0 0 0 0\n";
 
     #[test]
-    fn finds_only_keyboards() {
+    fn finds_keyboards_and_mice_only_when_asked() {
+        assert_eq!(find_devices(DEVICES, false), vec![PathBuf::from("/dev/input/event3")]);
         assert_eq!(
-            find_keyboards(DEVICES),
-            vec![PathBuf::from("/dev/input/event3")]
+            find_devices(DEVICES, true),
+            vec![PathBuf::from("/dev/input/event3"), PathBuf::from("/dev/input/event4")]
         );
+    }
+
+    #[test]
+    fn mouse_buttons_need_their_modifiers_and_work_without_key_shortcuts() {
+        let settings = Settings {
+            enabled: false,
+            bindings: vec![(HotkeyEvent::Marker, Code::F9, 0)],
+            mouse: vec![(HotkeyEvent::SaveReplay, 275, 0), (HotkeyEvent::Screenshot, 276, 1 << 1)],
+        };
+        assert_eq!(action_for(&settings, 275, 0), Some(HotkeyEvent::SaveReplay));
+        assert_eq!(action_for(&settings, 275, 1 << 2), None);
+        assert_eq!(action_for(&settings, 276, 1 << 1), Some(HotkeyEvent::Screenshot));
+        assert_eq!(action_for(&settings, BTN_LEFT, 0), None);
+        // Keyboards are off, so the F9 binding is ignored.
+        assert_eq!(action_for(&settings, KEY_F9, 0), None);
+        assert!(settings.reads_anything());
     }
 
     #[test]

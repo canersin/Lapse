@@ -108,11 +108,16 @@ pub struct Config {
     pub cleanup_max_gb: u32,
     pub cleanup_old_enabled: bool,
     pub cleanup_old_days: u32,
+    /// Re-encode clips older than `shrink_old_days` (not starred) to a lower bitrate.
+    pub shrink_old_enabled: bool,
+    pub shrink_old_days: u32,
     /// "auto" uses the Wayland GlobalShortcuts portal when available plus X11 grabs.
     pub hotkey_backend: String,
     /// Linux Wayland: also catch shortcuts by reading the keyboards in /dev/input, for
     /// desktops whose shortcut portal never fires them (Hyprland, other wlroots).
     pub keyboard_hotkeys: bool,
+    /// Mouse buttons (middle and side buttons) bound to actions, read like the keyboards above.
+    pub mouse_hotkeys: Vec<MouseHotkey>,
     /// Share: fall back to third-party SSH tunnels when Cloudflare doesn't work.
     pub share_allow_ssh_fallback: bool,
     /// UI language: "en" or "tr".
@@ -166,6 +171,15 @@ pub struct Config {
     /// Hardware-accelerated GPU preview via libmpv in the trimmer.
     #[serde(default = "default_true")]
     pub mpv_preview: bool,
+}
+
+/// A mouse button (Linux input code, e.g. 275 = side "back" button) plus held modifier
+/// keys (same bits as the keyboard shortcuts) that runs an action.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct MouseHotkey {
+    pub action: HotkeyEvent,
+    pub button: u16,
+    pub mods: u32,
 }
 
 /// A game the user added by hand (e.g. Minecraft, which runs as "java"), and/or recording
@@ -454,10 +468,13 @@ impl Default for Config {
             audio_apps: Vec::new(),
             cleanup_enabled: false,
             cleanup_max_gb: 50,
+            shrink_old_enabled: false,
+            shrink_old_days: 30,
             cleanup_old_enabled: false,
             cleanup_old_days: 30,
             hotkey_backend: "auto".into(),
             keyboard_hotkeys: false,
+            mouse_hotkeys: Vec::new(),
             share_allow_ssh_fallback: false,
             language: default_language(),
             first_run_done: false,
@@ -533,6 +550,7 @@ impl Config {
         config.cs2_lead_in = config.cs2_lead_in.clamp(3, 60);
         config.dota_lead_in = config.dota_lead_in.clamp(3, 60);
         config.lol_lead_in = config.lol_lead_in.clamp(3, 60);
+        config.shrink_old_days = config.shrink_old_days.clamp(1, 365);
         config.games.retain(|g| !g.name.trim().is_empty());
         config.clear_duplicate_hotkeys();
         if config.noise_source.trim().is_empty() {

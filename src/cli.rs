@@ -24,6 +24,13 @@ pub fn handle_cli(args: &[String]) -> anyhow::Result<bool> {
             handle_start(!no_gui)
         }
         "stop" => handle_stop(),
+        "replay" => simple_command(ipc::Command::StartReplay, "Replay buffer started."),
+        "record" => simple_command(ipc::Command::StartRecording, "Recording started."),
+        "state" => crate::settings_cli::state(),
+        "set" => crate::settings_cli::set(&args[1..]),
+        "hotkeys" => crate::settings_cli::hotkeys(),
+        "shrink" => handle_shrink(args.iter().any(|a| a == "--dry-run")),
+        "bind" => crate::settings_cli::bind_cmd(&args[1..]),
         "clip" | "save" => handle_clip(),
         "save-last" => {
             let secs = match args.get(1).map(|a| a.trim_end_matches('s').parse::<u32>()) {
@@ -45,7 +52,19 @@ pub fn handle_cli(args: &[String]) -> anyhow::Result<bool> {
         }
         "reload" => handle_reload(),
         "gui" | "ui" => handle_gui(),
-        "clips" | "list" => handle_clips(),
+        "clips" | "list" => match args.get(1).map(|s| s.as_str()) {
+            Some("--json") => crate::clip_cli::clips_json(args.get(2).and_then(|n| n.parse().ok()).unwrap_or(30)),
+            _ => handle_clips(),
+        },
+        "export" | "trim" => crate::clip_cli::export(&args[1..]),
+        "frame" => crate::clip_cli::frame(&args[1..]),
+        "info" => crate::clip_cli::info(&args[1..]),
+        "preview" => crate::clip_cli::preview(&args[1..]),
+        "discord" => crate::clip_cli::discord(&args[1..]),
+        "streamable" => crate::clip_cli::streamable(&args[1..]),
+        "delete" | "rm" => crate::clip_cli::delete(&args[1..]),
+        "rename" => crate::clip_cli::rename(&args[1..]),
+        "favorite" | "star" => crate::clip_cli::favorite(&args[1..]),
         "share" => {
             #[cfg(windows)]
             {
@@ -288,6 +307,24 @@ fn simple_command(command: ipc::Command, ok: &str) -> anyhow::Result<bool> {
     Ok(true)
 }
 
+/// `lapse shrink [--dry-run]`: shrinks old clips now (or lists them), the same way the
+/// daemon does in the background when "Shrink old clips" is on.
+fn handle_shrink(dry_run: bool) -> anyhow::Result<bool> {
+    let cfg = Config::load()?;
+    let enc = crate::shrink::encoder();
+    let list = crate::shrink::plan(&cfg.save_path, cfg.shrink_old_days, enc);
+    println!("Encoder: {:?}. {} clip(s) older than {} days would shrink.", enc, list.len(), cfg.shrink_old_days);
+    if dry_run {
+        for (path, bytes, kbps) in &list {
+            println!("  {} ({:.0} MB, to {} kbps)", path.display(), *bytes as f64 / 1048576.0, kbps);
+        }
+        return Ok(true);
+    }
+    let r = crate::shrink::run(&cfg, &|| false, |path, outcome| println!("  {}: {:?}", path.display(), outcome));
+    println!("\x1b[1;32m[OK]\x1b[0m Shrank {} clip(s), saved {:.2} GB", r.shrunk, r.saved_bytes as f64 / 1073741824.0);
+    Ok(true)
+}
+
 fn handle_reload() -> anyhow::Result<bool> {
     match send_ipc(ipc::Command::ReloadConfig) {
         Some(ipc::Response::Ok) => println!("\x1b[1;32m[OK]\x1b[0m Daemon reloaded the configuration."),
@@ -515,9 +552,11 @@ fn handle_share(target: Option<&str>) -> anyhow::Result<bool> {
     );
     crate::share::start_live_share(file_path);
 
-    println!("\x1b[1;33m[INFO]\x1b[0m Connecting SSH reverse proxy tunnel (localhost.run)...");
+    println!("\x1b[1;33m[INFO]\x1b[0m Opening a public link (Cloudflare)...");
     let start = std::time::Instant::now();
-    while start.elapsed() < Duration::from_secs(12) {
+    let mut ready = false;
+    // The tunnel waits up to 45 s for Cloudflare, then checks the link answers.
+    while start.elapsed() < Duration::from_secs(70) {
         if let Ok(st) = crate::share::GLOBAL_SHARE_STATE.lock() {
             if let Some(ref url) = st.public_url {
                 println!(
@@ -527,10 +566,20 @@ fn handle_share(target: Option<&str>) -> anyhow::Result<bool> {
                 println!("  - Direct stream link copied to clipboard.");
                 println!("  - Serving live HTML5 web player with seekable range streaming.");
                 println!("  - Press Ctrl+C in terminal to stop sharing.");
+                ready = true;
                 break;
             }
         }
         std::thread::sleep(Duration::from_millis(200));
+    }
+    if !ready {
+        let why = crate::share::GLOBAL_SHARE_STATE
+            .lock()
+            .ok()
+            .and_then(|st| st.status_message.clone())
+            .unwrap_or_else(|| "No public link came up.".into());
+        eprintln!("\x1b[1;31m[ERROR]\x1b[0m {}", why);
+        return Ok(true);
     }
 
     loop {
@@ -985,10 +1034,23 @@ fn print_help() {
     println!("  \x1b[1;36mlogs\x1b[0m [-f]             Show daemon and recorder logs");
     println!("  \x1b[1;36mgui\x1b[0m, \x1b[1;36mui\x1b[0m                Open the Material 3 desktop application");
     println!(
-        "  \x1b[1;36mclips\x1b[0m, \x1b[1;36mlist\x1b[0m           List saved gameplay MP4 clips"
+        "  \x1b[1;36mclips\x1b[0m, \x1b[1;36mlist\x1b[0m           List saved gameplay MP4 clips (--json for scripts)"
     );
     #[cfg(not(windows))]
     println!("  \x1b[1;36mshare\x1b[0m [clip]          Start live P2P stream proxy and get public HTTPS link");
+    println!("  \x1b[1;36mexport\x1b[0m <clip> <s> <e> [fast|precise|discord|web]  Trim a clip from <s> to <e> seconds");
+    println!("  \x1b[1;36mframe\x1b[0m <clip> <s> [width]  Print one JPEG picture of the clip at <s> seconds");
+    println!("  \x1b[1;36mreplay\x1b[0m | \x1b[1;36mrecord\x1b[0m  Start the replay buffer, or a normal recording (stop ends either)");
+    println!("  \x1b[1;36mhotkeys\x1b[0m | \x1b[1;36mbind\x1b[0m <save|record|short|screenshot|marker> <Ctrl+F9|Mouse4|none>  Show or change keyboard and mouse shortcuts");
+    println!("  \x1b[1;36mshrink\x1b[0m [--dry-run]  Shrink clips older than the set days now (or list them)");
+    println!("  \x1b[1;36mstate\x1b[0m  Recorder state and the main settings as JSON");
+    println!("  \x1b[1;36mset\x1b[0m <setting> <value>  Change one of those settings (replay_seconds, preset, mic, ...)");
+    println!("      export options: --crop 9:16|1:1|16:9  --text T  --text-pos top|middle|bottom  --volume TRACK=0..2  --normalize");
+    println!("  \x1b[1;36mdiscord\x1b[0m <clip> [<s> <e>] [options]  Send a clip to the Discord webhook from the settings");
+    println!("  \x1b[1;36mstreamable\x1b[0m <clip> [<s> <e>] [options]  Upload a clip to Streamable and print the link");
+    println!("  \x1b[1;36minfo\x1b[0m <clip>  Length, size and audio tracks as JSON");
+    println!("  \x1b[1;36mpreview\x1b[0m <clip>  Make a small VP9 copy for playback");
+    println!("  \x1b[1;36mrename\x1b[0m <clip> <name> | \x1b[1;36mdelete\x1b[0m <clip> | \x1b[1;36mfavorite\x1b[0m <clip>  Manage a clip in the clip folder");
     println!("  \x1b[1;36mreload\x1b[0m                Make the daemon re-read the config file");
     println!("  \x1b[1;36mconfig\x1b[0m                Print current JSON configuration");
     println!("  \x1b[1;36mopen-config\x1b[0m           Open config in $EDITOR");

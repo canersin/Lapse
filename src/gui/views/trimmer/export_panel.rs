@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::engine::{format_file_size, PlayerState};
-use crate::export::{self, AudioFormat, AudioMix, CropAspect, CropRect, ExportJob, ExportPreset, ExportRequest, ExportState};
+use crate::export::{self, AudioFormat, AudioMix, CropAspect, CropRect, ExportJob, ExportPreset, ExportRequest, ExportState, SizeTarget};
+use crate::gui::components::number_field::{m3_number_field_u32, NumberOpts};
 use crate::gui::components::button::{m3_filled_button_sized, m3_outlined_button, m3_small_button};
 use crate::gui::components::chip::m3_chip;
 use crate::gui::components::dropdown::m3_dropdown_sized;
@@ -46,6 +47,8 @@ pub struct ExportPanel {
     pub selected: Option<usize>,
     pub last_exported_path: Option<PathBuf>,
     pub last_exported_bytes: u64,
+    /// The size settings, kept while another format is picked.
+    pub size_target: SizeTarget,
 }
 
 impl Default for ExportPanel {
@@ -64,6 +67,7 @@ impl Default for ExportPanel {
             selected: None,
             last_exported_path: None,
             last_exported_bytes: 0,
+            size_target: SizeTarget::DEFAULT,
         }
     }
 }
@@ -84,6 +88,7 @@ fn estimate(state: &PlayerState) -> String {
     match state.export.preset {
         ExportPreset::Fast => format!("~{}", format_file_size((state.file_size_bytes as f64 * ratio) as u64)),
         ExportPreset::Discord => "< 10 MB".into(),
+        ExportPreset::Size(target) => if target.exact { format!("≈ {} MB", target.mb) } else { format!("≤ {} MB", target.ceiling_mb()) },
         ExportPreset::Audio(fmt) => {
             let bps = match fmt {
                 AudioFormat::Mp3 => 190_000.0,
@@ -658,6 +663,154 @@ fn render_inline_status(
     }
 }
 
+/// Whether the export will carry sound with the current track settings.
+fn has_sound(audio: &AudioMix) -> bool {
+    if audio.tracks.is_empty() {
+        audio.game || audio.mic
+    } else {
+        audio.tracks.iter().any(|t| t.enabled)
+    }
+}
+
+fn bitrate_text(kbps: f64) -> String {
+    if kbps >= 1000.0 {
+        format!("{:.1} Mbps", kbps / 1000.0)
+    } else {
+        format!("{:.0} kbps", kbps)
+    }
+}
+
+/// Target size, resolution and frame rate, with what the result will look like.
+fn size_target_controls(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) {
+    let mut target = state.export.size_target;
+    let sel = state.trim_end.saturating_sub(state.trim_start).as_secs_f64().max(0.5);
+    let ratio = (sel / state.duration.as_secs_f64().max(0.001)).clamp(0.0, 1.0);
+    let part_bytes = state.file_size_bytes as f64 * ratio;
+    // The picture after the crop, if there is one.
+    let (src_w, src_h) = match state.export.crop {
+        Some(c) => {
+            let (w, h, _, _) = c.to_pixels(state.orig_width as u32, state.orig_height as u32);
+            (w as f64, h as f64)
+        }
+        None => (state.orig_width as f64, state.orig_height as f64),
+    };
+    let aspect = if src_h > 0.0 { src_w / src_h } else { 16.0 / 9.0 };
+
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.label(RichText::new(t("Target size")).size(12.5).color(theme.on_surface));
+        let opts = NumberOpts { suffix: " MB", speed: 1.0, width: 96.0, ..Default::default() };
+        m3_number_field_u32(ui, theme, "size_target_mb", &mut target.mb, 1..=100_000, opts);
+        for mb in [10, 25, 50, 100, 500] {
+            if m3_chip(ui, theme, &format!("{} MB", mb), target.mb == mb).clicked() {
+                target.mb = mb;
+            }
+        }
+    });
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.label(RichText::new(t("Resolution")).size(12.5).color(theme.on_surface));
+        if m3_chip(ui, theme, t("Automatic"), target.height == 0).clicked() {
+            target.height = 0;
+        }
+        for h in [2160u32, 1440, 1080, 720, 480] {
+            if (h as f64) <= src_h.max(480.0) && m3_chip(ui, theme, &format!("{}p", h), target.height == h).clicked() {
+                target.height = h;
+            }
+        }
+    });
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.label(RichText::new(t("Frame rate")).size(12.5).color(theme.on_surface));
+        if m3_chip(ui, theme, t("Automatic"), target.fps == 0).clicked() {
+            target.fps = 0;
+        }
+        for f in [60u32, 30] {
+            if (f as f64) <= state.fps.max(30.0) + 1.0 && m3_chip(ui, theme, &format!("{} fps", f), target.fps == f).clicked() {
+                target.fps = f;
+            }
+        }
+    });
+    ui.add_space(2.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        m3_switch_labeled(ui, theme, &mut target.exact, t("Hit the size exactly (slower)"));
+        ui.add_space(10.0);
+        ui.label(RichText::new(t("Never over")).size(12.5).color(theme.on_surface));
+        let same = t("target");
+        let opts = NumberOpts { suffix: " MB", speed: 1.0, width: 96.0, zero_text: Some(same), ..Default::default() };
+        m3_number_field_u32(ui, theme, "size_target_max", &mut target.max_mb, 0..=100_000, opts);
+    });
+    if target.max_mb != 0 && target.max_mb < target.mb {
+        target.max_mb = 0;
+    }
+    state.export.size_target = target;
+    state.export.preset = ExportPreset::Size(target);
+
+    let plan = export::size_target_plan(target, sel, has_sound(&state.export.audio), src_h as u32, state.fps, 1.0);
+    let out_h = plan.height as f64;
+    let out_w = ((out_h * aspect) / 2.0).round() * 2.0;
+    let source_kbps = part_bytes * 8.0 / sel / 1000.0;
+
+    ui.add_space(8.0);
+    egui::Grid::new("size_target_plan").num_columns(2).spacing([12.0, 3.0]).show(ui, |ui| {
+        let row = |ui: &mut egui::Ui, label: &str, text: String, color: egui::Color32| {
+            ui.label(RichText::new(label).size(12.0).color(theme.on_surface_variant));
+            ui.label(RichText::new(text).size(12.0).color(color));
+            ui.end_row();
+        };
+        row(
+            ui,
+            t("Now"),
+            format!("{} · {:.0}×{:.0} · {:.0} fps · {}", format_file_size(part_bytes as u64), src_w, src_h, state.fps, bitrate_text(source_kbps)),
+            theme.on_surface,
+        );
+        let size_text = match (target.exact, target.ceiling_mb() > target.mb) {
+            (true, true) => format!("≈ {} MB ({} {} MB)", target.mb, t("at most"), target.ceiling_mb()),
+            (true, false) => format!("≈ {} MB", target.mb),
+            (false, _) => format!("≤ {} MB", target.ceiling_mb()),
+        };
+        let sound = if plan.audio_kbps > 0 { format!(" + {} {}", bitrate_text(plan.audio_kbps as f64), t("sound")) } else { String::new() };
+        row(
+            ui,
+            t("After"),
+            format!(
+                "{} · {:.0}×{:.0} · {} fps · {}{} {}{}",
+                size_text,
+                out_w,
+                out_h,
+                plan.fps,
+                if target.exact { "≥ " } else { "" },
+                bitrate_text(plan.video_kbps as f64),
+                t("video"),
+                sound
+            ),
+            theme.primary,
+        );
+        let bpp = plan.bits_per_pixel(aspect);
+        let (quality, color) = if bpp >= 0.09 {
+            (t("Looks almost like the original"), theme.success)
+        } else if bpp >= 0.05 {
+            (t("Good"), theme.success)
+        } else if bpp >= 0.03 {
+            (t("Fine, a little soft in fast motion"), theme.on_surface)
+        } else {
+            (t("Blocky in motion: try a lower resolution or 30 fps"), theme.error)
+        };
+        row(ui, t("Picture"), quality.to_string(), color);
+    });
+    if target.mb as f64 * 1024.0 * 1024.0 >= part_bytes * 0.9 {
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(t("This part is already about that small. Fast or Precise keep the original quality."))
+                .size(12.0)
+                .color(theme.on_surface_variant),
+        );
+    }
+}
+
 fn render_collapsible_sections(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) {
     let running = state.export.job.as_ref().map(|j| j.is_running()).unwrap_or(false);
 
@@ -671,6 +824,7 @@ fn render_collapsible_sections(ui: &mut egui::Ui, theme: &MonetTheme, state: &mu
                 let options: Vec<(ExportPreset, &str)> = ExportPreset::ALL.iter().map(|p| (*p, t(p.label()))).collect();
                 let mut picker_preset = match state.export.preset {
                     ExportPreset::Audio(_) => ExportPreset::Audio(AudioFormat::Mp3),
+                    ExportPreset::Size(_) => ExportPreset::Size(SizeTarget::DEFAULT),
                     other => other,
                 };
                 if segmented(ui, theme, "export_preset", &mut picker_preset, &options, 76.0).is_some() {
@@ -679,6 +833,7 @@ fn render_collapsible_sections(ui: &mut egui::Ui, theme: &MonetTheme, state: &mu
                             ExportPreset::Audio(fmt) => ExportPreset::Audio(fmt),
                             _ => ExportPreset::Audio(AudioFormat::Mp3),
                         },
+                        ExportPreset::Size(_) => ExportPreset::Size(state.export.size_target),
                         other => other,
                     };
                 }
@@ -704,6 +859,11 @@ fn render_collapsible_sections(ui: &mut egui::Ui, theme: &MonetTheme, state: &mu
 
             ui.add_space(4.0);
             ui.label(RichText::new(t(state.export.preset.description())).size(12.0).color(theme.on_surface_variant));
+
+            if let ExportPreset::Size(_) = state.export.preset {
+                ui.add_space(6.0);
+                size_target_controls(ui, theme, state);
+            }
 
             if let ExportPreset::Audio(current_fmt) = state.export.preset {
                 ui.add_space(6.0);
