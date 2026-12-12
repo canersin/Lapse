@@ -22,6 +22,22 @@ use crate::gui::components::motion::{ease_out, hover_t, lerp_color, live_pill, F
 use crate::ipc;
 use crate::update::{get_update_state, UpdateStatus};
 
+/// Everything the home page sections need.
+pub struct Home<'a> {
+    pub config: &'a mut Config,
+    pub clips: &'a mut Vec<ClipMetadata>,
+    pub active_tab: &'a mut NavigationTab,
+    pub selected_game_filter: &'a mut Option<String>,
+    pub mic_enabled: &'a mut bool,
+    pub desktop_audio_enabled: &'a mut bool,
+    pub player_state: &'a mut Option<PlayerState>,
+    pub status: Option<&'a ipc::StatusResponse>,
+    pub gpus: &'a [GpuDevice],
+    pub theme: &'a MonetTheme,
+    pub on_command: &'a dyn Fn(ipc::Command),
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn render_home(
     config: &mut Config,
     clips: &mut Vec<ClipMetadata>,
@@ -38,326 +54,382 @@ pub fn render_home(
     on_command: impl Fn(ipc::Command),
 ) {
     refresh_clips(clips, last_refresh, &config.save_path);
-
-    let is_recording = status.map(|s| s.recording).unwrap_or(false);
-    let is_continuous = status.map(|s| s.mode == "Continuous").unwrap_or(false);
-    let is_replay = status.map(|s| s.mode == "Replay").unwrap_or(false);
-
-    let hotkey_str = format_hotkey(config.hotkey_replay, config.hotkey_replay_mod);
-
+    let beta = config.beta_ui;
+    let mut h = Home {
+        config,
+        clips,
+        active_tab,
+        selected_game_filter,
+        mic_enabled,
+        desktop_audio_enabled,
+        player_state,
+        status,
+        gpus,
+        theme,
+        on_command: &on_command,
+    };
+    if beta {
+        super::home_panels::show(ui, &mut h);
+        return;
+    }
     egui::ScrollArea::vertical()
         .auto_shrink([false; 2])
         .show(ui, |ui| {
-            let update_banner = {
-                get_update_state().lock().ok().and_then(|g| match &*g {
-                    UpdateStatus::Available { version, url } => Some((version.clone(), url.clone())),
-                    _ => None,
-                })
-            };
-            if let Some((version, url)) = update_banner {
-                egui::Frame::none()
-                    .fill(theme.primary_container)
-                    .rounding(M3Shapes::MEDIUM)
-                    .inner_margin(Margin::symmetric(16.0, 10.0))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            m3_vector_icon(ui, IconKind::Update, 15.0, theme.on_primary_container);
-                            ui.add_space(6.0);
-                            ui.label(RichText::new(format!("{} ({})", t("A new version of Lapse is available"), version)).size(13.0).strong().color(theme.on_primary_container));
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if m3_small_button_colored(ui, theme, t("View Release ->"), theme.primary).clicked() {
-                                    let _ = open::that(url);
-                                }
-                            });
-                        });
-                    });
-                ui.add_space(10.0);
-            }
-
-            let mut rewind_t = None;
-            egui::Frame::none()
-                .fill(theme.surface_container)
-                .stroke(Stroke::new(1.0_f32, theme.outline_variant))
-                .rounding(M3Shapes::LARGE)
-                .inner_margin(Margin::same(20.0))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        let (logo_slot, _) = ui.allocate_exact_size(Vec2::splat(56.0), egui::Sense::hover());
-                        ui.add_space(16.0);
-                        let title_block = ui.vertical(|ui| {
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new(t("Gameplay Replay Studio")).size(24.0).strong().color(theme.on_surface));
-                                ui.add_space(8.0);
-                                let waiting = status.map(|s| s.waiting_for_game).unwrap_or(false);
-                                if is_continuous {
-                                    live_pill(ui, theme, t("RECORDING"), theme.error, true);
-                                } else if is_recording {
-                                    live_pill(ui, theme, t("REPLAY BUFFER LIVE"), theme.success, true);
-                                } else if waiting {
-                                    live_pill(ui, theme, t("WAITING FOR GAME"), theme.outline, false);
-                                } else {
-                                    live_pill(ui, theme, t("STANDBY"), theme.outline, false);
-                                }
-                                if let Some(game) = status.and_then(|s| s.game.as_ref()) {
-                                    ui.add_space(4.0);
-                                    live_pill(ui, theme, game, theme.primary, false);
-                                }
-                            });
-
-                            ui.add_space(4.0);
-                            ui.label(
-                                RichText::new(format!(
-                                    "{} {} {}: {}",
-                                    t("Save the last"),
-                                    config.replay_seconds,
-                                    t("seconds with"),
-                                    hotkey_str
-                                ))
-                                .size(13.0)
-                                .color(theme.on_surface_variant),
-                            );
-
-                            ui.add_space(12.0);
-                            ui.horizontal(|ui| {
-                                if is_recording {
-                                    if m3_filled_button_sized(ui, theme, t("Save Instant Replay"), Vec2::new(190.0, 38.0)).clicked() {
-                                        on_command(ipc::Command::SaveReplay);
-                                    }
-                                    ui.add_space(8.0);
-                                    if m3_outlined_button(ui, theme, t("Stop Replay Buffer")).clicked() {
-                                        on_command(ipc::Command::Stop);
-                                    }
-                                } else if m3_filled_button_sized(ui, theme, t("Start Replay Buffer"), Vec2::new(190.0, 38.0)).clicked() {
-                                    on_command(ipc::Command::StartReplay);
-                                }
-                            });
-                        });
-                        let rect = Rect::from_center_size(
-                            egui::pos2(logo_slot.center().x, title_block.response.rect.center().y),
-                            Vec2::splat(56.0),
-                        );
-                        let (flip, elapsed) = logo_flip_egg(ui, rect);
-                        rewind_t = elapsed;
-                        draw_lapse_logo_flipped(ui.painter(), rect, theme.surface_container_highest, theme.on_surface, flip);
-                    });
-                });
-
-            if let Some((t, seed)) = rewind_t {
-                paint_rewind(ui.ctx(), theme, t, seed);
-            }
-
-            if let Some(st) = status {
-                if let Some(err) = &st.last_error {
-                    ui.add_space(10.0);
-                    notice_banner(ui, theme, theme.error, IconKind::Warning, &format!("{}: {}", t("Recorder problem"), err), true);
-                }
-                for w in &st.warnings {
-                    ui.add_space(8.0);
-                    notice_banner(ui, theme, egui::Color32::from_rgb(240, 180, 60), IconKind::Warning, w, false);
-                }
-            }
-
-            if let Some(err) = crate::hotkeys::last_hotkey_error() {
-                ui.add_space(8.0);
-                notice_banner(ui, theme, egui::Color32::from_rgb(240, 180, 60), IconKind::Warning, &err, false);
-            }
-
-            if !cfg!(windows) && config.dual_gpu {
-                ui.add_space(10.0);
-                render_dual_gpu_strip(ui, theme, config, gpus, status);
-            }
-
+            status_section(ui, &mut h);
             ui.add_space(14.0);
-
-            let available_w = ui.available_width();
-            let card_spacing = 10.0;
-            let card_width = ((available_w - (card_spacing * 3.0)) / 4.0).max(140.0);
-
-            let mut toggle_mic = false;
-            let mut toggle_desktop = false;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = card_spacing;
-
-                let (rep_st, rep_active) = if is_replay { (t("BUFFER ACTIVE"), true) } else { (t("OFF"), false) };
-                render_expressive_stat_card(
-                    ui,
-                    theme,
-                    IconKind::Timer,
-                    t("Replay Buffer"),
-                    rep_st,
-                    rep_active,
-                    card_width,
-                    || {
-                        if is_replay {
-                            on_command(ipc::Command::Stop);
-                        } else {
-                            on_command(ipc::Command::StartReplay);
-                        }
-                    },
-                );
-
-                let (rec_st, rec_active) = if is_continuous { (t("RECORDING"), true) } else { (t("READY"), false) };
-                render_expressive_stat_card(
-                    ui,
-                    theme,
-                    IconKind::RecordDot,
-                    t("Continuous Rec"),
-                    rec_st,
-                    rec_active,
-                    card_width,
-                    || {
-                        if is_continuous {
-                            on_command(ipc::Command::Stop);
-                        } else {
-                            on_command(ipc::Command::StartRecording);
-                        }
-                    },
-                );
-
-                let (mic_st, mic_active) = if *mic_enabled { (t("ACTIVE"), true) } else { (t("MUTED"), false) };
-                render_expressive_stat_card(
-                    ui,
-                    theme,
-                    IconKind::Mic,
-                    t("Microphone"),
-                    mic_st,
-                    mic_active,
-                    card_width,
-                    || {
-                        toggle_mic = true;
-                    },
-                );
-
-                let (aud_st, aud_active) = if *desktop_audio_enabled { (t("ACTIVE"), true) } else { (t("MUTED"), false) };
-                render_expressive_stat_card(
-                    ui,
-                    theme,
-                    IconKind::Audio,
-                    t("Desktop Audio"),
-                    aud_st,
-                    aud_active,
-                    card_width,
-                    || {
-                        toggle_desktop = true;
-                    },
-                );
-            });
-
-            if toggle_mic {
-                *mic_enabled = !*mic_enabled;
-                toggle_audio_source(ui, config, true, *mic_enabled, &on_command);
-            }
-            if toggle_desktop {
-                *desktop_audio_enabled = !*desktop_audio_enabled;
-                toggle_audio_source(ui, config, false, *desktop_audio_enabled, &on_command);
-            }
-
+            controls_section(ui, &mut h);
             ui.add_space(20.0);
-
-            if crate::gui::views::week_summary::render(ui, theme, clips) {
+            if summary_section(ui, &mut h) {
                 ui.add_space(20.0);
             }
-
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(t("Recent Clips")).size(18.0).strong().color(theme.on_surface));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if m3_small_button_colored(ui, theme, t("View Library ->"), theme.primary).clicked() {
-                        *active_tab = NavigationTab::Library;
-                    }
-                });
-            });
-
-            ui.add_space(10.0);
-
-            let card_outer_width = 256.0_f32;
-            let grid_spacing = 14.0_f32;
-            let avail_w = ui.available_width();
-            let columns = ((avail_w + grid_spacing) / (card_outer_width + grid_spacing))
-                .floor()
-                .max(1.0) as usize;
-            let max_recent = (columns * 2).max(6);
-
-            let recent_clips: Vec<_> = clips.iter().take(max_recent).cloned().collect();
-            if recent_clips.is_empty() {
-                m3_card(ui, theme, |ui| {
-                    ui.vertical_centered(|ui| {
-                        ui.add_space(28.0);
-                        ui.label(RichText::new(t("No gameplay clips recorded yet.")).size(15.0).color(theme.on_surface_variant));
-                        ui.add_space(6.0);
-                        ui.label(RichText::new(format!("{} {} {}", t("Press"), hotkey_str, t("while playing to save your first clip!"))).size(13.0).color(theme.outline));
-                        ui.add_space(28.0);
-                    });
-                });
-            } else {
-                let inner_w = card_outer_width - 20.0;
-                let aspect_height = inner_w * 0.5625;
-
-                egui::Grid::new("home_recent_grid_v3")
-                    .spacing(Vec2::new(grid_spacing, grid_spacing))
-                    .min_col_width(card_outer_width)
-                    .max_col_width(card_outer_width)
-                    .show(ui, |ui| {
-                        for (i, clip) in recent_clips.iter().enumerate() {
-                            if i > 0 && i % columns == 0 {
-                                ui.end_row();
-                            }
-
-                            ui.allocate_ui(Vec2::new(card_outer_width, 255.0), |ui| {
-                                egui::Frame::none()
-                                    .fill(theme.surface_container_low)
-                                    .stroke(Stroke::new(1.0_f32, theme.outline_variant))
-                                    .rounding(M3Shapes::LARGE)
-                                    .inner_margin(Margin::same(10.0))
-                                    .show(ui, |ui| {
-                                        ui.set_width(inner_w);
-                                        ui.vertical(|ui| {
-                                            if clip_thumbnail(ui, theme, clip, Vec2::new(inner_w, aspect_height), &config.save_path) {
-                                                *player_state = PlayerState::new(clip.path.clone());
-                                            }
-
-                                            ui.add_space(8.0);
-                                            super::clip_card::clip_title(ui, theme, clip, &config.save_path);
-
-                                            ui.add_space(4.0);
-                                            ui.horizontal(|ui| {
-                                                m3_badge(ui, theme, &clip.game_tag, Some(theme.primary_container));
-                                                ui.add_space(4.0);
-                                                ui.label(RichText::new(format!("{:.1} MB", clip.size_mb)).size(11.0).color(theme.on_surface_variant));
-                                            });
-
-                                            ui.add_space(8.0);
-                                            super::clip_card::clip_card_actions(ui, theme, clip);
-                                        });
-                                    });
-                            });
-                        }
-                    });
-            }
-
+            recent_section(ui, &mut h);
             ui.add_space(20.0);
-
-            let mut game_list: Vec<String> = clips.iter().map(|c| c.game_tag.clone()).collect();
-            game_list.sort();
-            game_list.dedup();
-
-            if !game_list.is_empty() {
-                ui.label(RichText::new(t("Game Playlists")).size(16.0).strong().color(theme.on_surface));
-                ui.add_space(8.0);
-
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(10.0, 10.0);
-                    for game in &game_list {
-                        let count = clips.iter().filter(|c| c.game_tag == *game).count();
-                        if m3_game_capsule(ui, theme, IconKind::Gamepad, game, count, false, None).clicked() {
-                            *selected_game_filter = Some(game.clone());
-                            *active_tab = NavigationTab::Library;
-                        }
-                    }
-                });
-            }
-
+            games_section(ui, &mut h);
             ui.add_space(20.0);
         });
+}
+
+pub(super) fn status_section(ui: &mut egui::Ui, h: &mut Home<'_>) {
+    let theme = h.theme;
+    let status = h.status;
+    let gpus = h.gpus;
+    let on_command = h.on_command;
+    let config = &mut *h.config;
+    let is_recording = status.map(|s| s.recording).unwrap_or(false);
+    let is_continuous = status.map(|s| s.mode == "Continuous").unwrap_or(false);
+    let hotkey_str = format_hotkey(config.hotkey_replay, config.hotkey_replay_mod);
+    let update_banner = {
+        get_update_state().lock().ok().and_then(|g| match &*g {
+            UpdateStatus::Available { version, url } => Some((version.clone(), url.clone())),
+            _ => None,
+        })
+    };
+    if let Some((version, url)) = update_banner {
+        egui::Frame::none()
+            .fill(theme.primary_container)
+            .rounding(M3Shapes::MEDIUM)
+            .inner_margin(Margin::symmetric(16.0, 10.0))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    m3_vector_icon(ui, IconKind::Update, 15.0, theme.on_primary_container);
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(format!("{} ({})", t("A new version of Lapse is available"), version)).size(13.0).strong().color(theme.on_primary_container));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if m3_small_button_colored(ui, theme, t("View Release ->"), theme.primary).clicked() {
+                            let _ = open::that(url);
+                        }
+                    });
+                });
+            });
+        ui.add_space(10.0);
+    }
+
+    let mut rewind_t = None;
+    egui::Frame::none()
+        .fill(theme.surface_container)
+        .stroke(Stroke::new(1.0_f32, theme.outline_variant))
+        .rounding(M3Shapes::LARGE)
+        .inner_margin(Margin::same(20.0))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let (logo_slot, _) = ui.allocate_exact_size(Vec2::splat(56.0), egui::Sense::hover());
+                ui.add_space(16.0);
+                let title_block = ui.vertical(|ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(t("Gameplay Replay Studio")).size(24.0).strong().color(theme.on_surface));
+                        ui.add_space(8.0);
+                        let waiting = status.map(|s| s.waiting_for_game).unwrap_or(false);
+                        if is_continuous {
+                            live_pill(ui, theme, t("RECORDING"), theme.error, true);
+                        } else if is_recording {
+                            live_pill(ui, theme, t("REPLAY BUFFER LIVE"), theme.success, true);
+                        } else if waiting {
+                            live_pill(ui, theme, t("WAITING FOR GAME"), theme.outline, false);
+                        } else {
+                            live_pill(ui, theme, t("STANDBY"), theme.outline, false);
+                        }
+                        if let Some(game) = status.and_then(|s| s.game.as_ref()) {
+                            ui.add_space(4.0);
+                            live_pill(ui, theme, game, theme.primary, false);
+                        }
+                    });
+
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(format!(
+                            "{} {} {}: {}",
+                            t("Save the last"),
+                            config.replay_seconds,
+                            t("seconds with"),
+                            hotkey_str
+                        ))
+                        .size(13.0)
+                        .color(theme.on_surface_variant),
+                    );
+
+                    ui.add_space(12.0);
+                    ui.horizontal_wrapped(|ui| {
+                        if is_recording {
+                            if m3_filled_button_sized(ui, theme, t("Save Instant Replay"), Vec2::new(190.0, 38.0)).clicked() {
+                                on_command(ipc::Command::SaveReplay);
+                            }
+                            ui.add_space(8.0);
+                            if m3_outlined_button(ui, theme, t("Stop Replay Buffer")).clicked() {
+                                on_command(ipc::Command::Stop);
+                            }
+                        } else if m3_filled_button_sized(ui, theme, t("Start Replay Buffer"), Vec2::new(190.0, 38.0)).clicked() {
+                            on_command(ipc::Command::StartReplay);
+                        }
+                    });
+                });
+                let rect = Rect::from_center_size(
+                    egui::pos2(logo_slot.center().x, title_block.response.rect.center().y),
+                    Vec2::splat(56.0),
+                );
+                let (flip, elapsed) = logo_flip_egg(ui, rect);
+                rewind_t = elapsed;
+                draw_lapse_logo_flipped(ui.painter(), rect, theme.surface_container_highest, theme.on_surface, flip);
+            });
+        });
+
+    if let Some((t, seed)) = rewind_t {
+        paint_rewind(ui.ctx(), theme, t, seed);
+    }
+
+    if let Some(st) = status {
+        if let Some(err) = &st.last_error {
+            ui.add_space(10.0);
+            notice_banner(ui, theme, theme.error, IconKind::Warning, &format!("{}: {}", t("Recorder problem"), err), true);
+        }
+        for w in &st.warnings {
+            ui.add_space(8.0);
+            notice_banner(ui, theme, egui::Color32::from_rgb(240, 180, 60), IconKind::Warning, w, false);
+        }
+    }
+
+    if let Some(err) = crate::hotkeys::last_hotkey_error() {
+        ui.add_space(8.0);
+        notice_banner(ui, theme, egui::Color32::from_rgb(240, 180, 60), IconKind::Warning, &err, false);
+    }
+
+    if !cfg!(windows) && config.dual_gpu {
+        ui.add_space(10.0);
+        render_dual_gpu_strip(ui, theme, config, gpus, status);
+    }
+
+}
+
+pub(super) fn controls_section(ui: &mut egui::Ui, h: &mut Home<'_>) {
+    let theme = h.theme;
+    let status = h.status;
+    let on_command = h.on_command;
+    let config = &mut *h.config;
+    let mic_enabled = &mut *h.mic_enabled;
+    let desktop_audio_enabled = &mut *h.desktop_audio_enabled;
+    let is_continuous = status.map(|s| s.mode == "Continuous").unwrap_or(false);
+    let is_replay = status.map(|s| s.mode == "Replay").unwrap_or(false);
+    let available_w = ui.available_width();
+    let card_spacing = 10.0;
+    // Four in a row when they fit, fewer (and wrapping) in a narrow panel.
+    let per_row = ((available_w + card_spacing) / (150.0 + card_spacing)).floor().clamp(1.0, 4.0);
+    let card_width = ((available_w - card_spacing * (per_row - 1.0)) / per_row).max(120.0);
+
+    let mut toggle_mic = false;
+    let mut toggle_desktop = false;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::splat(card_spacing);
+
+        let (rep_st, rep_active) = if is_replay { (t("BUFFER ACTIVE"), true) } else { (t("OFF"), false) };
+        render_expressive_stat_card(
+            ui,
+            theme,
+            IconKind::Timer,
+            t("Replay Buffer"),
+            rep_st,
+            rep_active,
+            card_width,
+            || {
+                if is_replay {
+                    on_command(ipc::Command::Stop);
+                } else {
+                    on_command(ipc::Command::StartReplay);
+                }
+            },
+        );
+
+        let (rec_st, rec_active) = if is_continuous { (t("RECORDING"), true) } else { (t("READY"), false) };
+        render_expressive_stat_card(
+            ui,
+            theme,
+            IconKind::RecordDot,
+            t("Continuous Rec"),
+            rec_st,
+            rec_active,
+            card_width,
+            || {
+                if is_continuous {
+                    on_command(ipc::Command::Stop);
+                } else {
+                    on_command(ipc::Command::StartRecording);
+                }
+            },
+        );
+
+        let (mic_st, mic_active) = if *mic_enabled { (t("ACTIVE"), true) } else { (t("MUTED"), false) };
+        render_expressive_stat_card(
+            ui,
+            theme,
+            IconKind::Mic,
+            t("Microphone"),
+            mic_st,
+            mic_active,
+            card_width,
+            || {
+                toggle_mic = true;
+            },
+        );
+
+        let (aud_st, aud_active) = if *desktop_audio_enabled { (t("ACTIVE"), true) } else { (t("MUTED"), false) };
+        render_expressive_stat_card(
+            ui,
+            theme,
+            IconKind::Audio,
+            t("Desktop Audio"),
+            aud_st,
+            aud_active,
+            card_width,
+            || {
+                toggle_desktop = true;
+            },
+        );
+    });
+
+    if toggle_mic {
+        *mic_enabled = !*mic_enabled;
+        toggle_audio_source(ui, config, true, *mic_enabled, &on_command);
+    }
+    if toggle_desktop {
+        *desktop_audio_enabled = !*desktop_audio_enabled;
+        toggle_audio_source(ui, config, false, *desktop_audio_enabled, &on_command);
+    }
+
+}
+
+/// The weekly summary card; false when there is nothing to sum up.
+pub(super) fn summary_section(ui: &mut egui::Ui, h: &mut Home<'_>) -> bool {
+    crate::gui::views::week_summary::render(ui, h.theme, h.clips)
+}
+
+pub(super) fn recent_section(ui: &mut egui::Ui, h: &mut Home<'_>) {
+    let theme = h.theme;
+    let config = &mut *h.config;
+    let clips = &mut *h.clips;
+    let active_tab = &mut *h.active_tab;
+    let player_state = &mut *h.player_state;
+    let hotkey_str = format_hotkey(config.hotkey_replay, config.hotkey_replay_mod);
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(t("Recent Clips")).size(18.0).strong().color(theme.on_surface));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if m3_small_button_colored(ui, theme, t("View Library ->"), theme.primary).clicked() {
+                *active_tab = NavigationTab::Library;
+            }
+        });
+    });
+
+    ui.add_space(10.0);
+
+    // As many columns as fit at about 256 px, then stretched to use the full width,
+    // so a narrow or odd-sized panel has no empty strip on the right.
+    let grid_spacing = 14.0_f32;
+    let avail_w = ui.available_width();
+    let columns = ((avail_w + grid_spacing) / (256.0 + grid_spacing)).floor().max(1.0) as usize;
+    let card_outer_width = ((avail_w - grid_spacing * (columns as f32 - 1.0)) / columns as f32).clamp(200.0, 560.0);
+    let max_recent = (columns * 2).max(6);
+
+    let recent_clips: Vec<_> = clips.iter().take(max_recent).cloned().collect();
+    if recent_clips.is_empty() {
+        m3_card(ui, theme, |ui| {
+            ui.vertical_centered(|ui| {
+                ui.add_space(28.0);
+                ui.label(RichText::new(t("No gameplay clips recorded yet.")).size(15.0).color(theme.on_surface_variant));
+                ui.add_space(6.0);
+                ui.label(RichText::new(format!("{} {} {}", t("Press"), hotkey_str, t("while playing to save your first clip!"))).size(13.0).color(theme.outline));
+                ui.add_space(28.0);
+            });
+        });
+    } else {
+        let inner_w = card_outer_width - 20.0;
+        let aspect_height = inner_w * 0.5625;
+
+        egui::Grid::new("home_recent_grid_v3")
+            .spacing(Vec2::new(grid_spacing, grid_spacing))
+            .min_col_width(card_outer_width)
+            .max_col_width(card_outer_width)
+            .show(ui, |ui| {
+                for (i, clip) in recent_clips.iter().enumerate() {
+                    if i > 0 && i % columns == 0 {
+                        ui.end_row();
+                    }
+
+                    ui.allocate_ui(Vec2::new(card_outer_width, aspect_height + 120.0), |ui| {
+                        egui::Frame::none()
+                            .fill(theme.surface_container_low)
+                            .stroke(Stroke::new(1.0_f32, theme.outline_variant))
+                            .rounding(M3Shapes::LARGE)
+                            .inner_margin(Margin::same(10.0))
+                            .show(ui, |ui| {
+                                ui.set_width(inner_w);
+                                ui.vertical(|ui| {
+                                    if clip_thumbnail(ui, theme, clip, Vec2::new(inner_w, aspect_height), &config.save_path) {
+                                        *player_state = PlayerState::new(clip.path.clone());
+                                    }
+
+                                    ui.add_space(8.0);
+                                    super::clip_card::clip_title(ui, theme, clip, &config.save_path);
+
+                                    ui.add_space(4.0);
+                                    ui.horizontal(|ui| {
+                                        m3_badge(ui, theme, &clip.game_tag, Some(theme.primary_container));
+                                        ui.add_space(4.0);
+                                        ui.label(RichText::new(format!("{:.1} MB", clip.size_mb)).size(11.0).color(theme.on_surface_variant));
+                                    });
+
+                                    ui.add_space(8.0);
+                                    super::clip_card::clip_card_actions(ui, theme, clip);
+                                });
+                            });
+                    });
+                }
+            });
+    }
+
+}
+
+pub(super) fn games_section(ui: &mut egui::Ui, h: &mut Home<'_>) {
+    let theme = h.theme;
+    let clips = &mut *h.clips;
+    let active_tab = &mut *h.active_tab;
+    let selected_game_filter = &mut *h.selected_game_filter;
+    let mut game_list: Vec<String> = clips.iter().map(|c| c.game_tag.clone()).collect();
+    game_list.sort();
+    game_list.dedup();
+
+    if !game_list.is_empty() {
+        ui.label(RichText::new(t("Game Playlists")).size(16.0).strong().color(theme.on_surface));
+        ui.add_space(8.0);
+
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(10.0, 10.0);
+            for game in &game_list {
+                let count = clips.iter().filter(|c| c.game_tag == *game).count();
+                if m3_game_capsule(ui, theme, IconKind::Gamepad, game, count, false, None).clicked() {
+                    *selected_game_filter = Some(game.clone());
+                    *active_tab = NavigationTab::Library;
+                }
+            }
+        });
+    }
+
 }
 
 /// 5 rapid clicks on the home logo flip the hourglass to "rewind" while the full-window

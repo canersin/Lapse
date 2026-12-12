@@ -2549,7 +2549,9 @@ pub fn render_restart_prompt(ctx: &egui::Context, theme: &MonetTheme, config: &m
                             .color(theme.on_surface_variant),
                     );
                     ui.add_space(16.0);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    // A fixed-height row: a bare right-to-left layout here fills the whole
+                    // screen height and the dialog grows to match.
+                    ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 36.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if m3_filled_button_sized(ui, theme, t("Restart and apply"), Vec2::new(170.0, 36.0)).clicked() {
                             answer = Some(true);
                         }

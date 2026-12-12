@@ -78,7 +78,7 @@ fn length(secs: f64) -> String {
 pub fn render(ui: &mut egui::Ui, theme: &MonetTheme, clips: &[ClipMetadata]) -> bool {
     let Some(w) = summarize(clips, SystemTime::now()) else { return false };
     m3_card(ui, theme, |ui| {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(t("Your last 7 days")).size(16.0).strong().color(theme.on_surface));
             let diff = w.clips as i64 - w.previous_week as i64;
             let (text, color) = match diff {
@@ -109,7 +109,7 @@ pub fn render(ui: &mut egui::Ui, theme: &MonetTheme, clips: &[ClipMetadata]) -> 
         });
         if let Some((path, name, secs)) = &w.longest {
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(format!("{} {} ({})", t("Longest clip:"), name, length(*secs))).size(12.5).color(theme.on_surface));
                 if m3_small_button(ui, theme, t("Open")).clicked() {
                     // The app polls this request file and opens the clip in the trimmer.

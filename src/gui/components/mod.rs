@@ -19,6 +19,7 @@ pub mod slider;
 pub mod text_field;
 pub mod thumb;
 pub mod title_bar;
+pub mod workspace;
 
 pub use button::*;
 pub use card::*;

@@ -532,6 +532,14 @@ pub fn restarts_buffer(old: &Config, new: &Config) -> bool {
         c.voice_trigger_enabled = d.voice_trigger_enabled;
         c.voice_sensitivity = d.voice_sensitivity;
         c.voice_beep = d.voice_beep;
+        // Window and background-job settings: the recording never reads them.
+        c.mpv_preview = d.mpv_preview;
+        c.advanced_settings = d.advanced_settings;
+        c.shrink_old_enabled = d.shrink_old_enabled;
+        c.shrink_old_days = d.shrink_old_days;
+        c.mouse_hotkeys = d.mouse_hotkeys.clone();
+        c.beta_ui = d.beta_ui;
+        c.wobbly_motion = d.wobbly_motion;
         c
     };
     recording_view(old) != recording_view(new)
@@ -2790,3 +2798,22 @@ mod windows {
 }
 #[cfg(windows)]
 pub use windows::*;
+
+#[cfg(test)]
+mod restart_tests {
+    use super::*;
+
+    #[test]
+    fn window_only_settings_keep_the_buffer() {
+        let old = Config::default();
+        let mut new = old.clone();
+        new.beta_ui = !new.beta_ui;
+        new.wobbly_motion = !new.wobbly_motion;
+        new.mpv_preview = !new.mpv_preview;
+        new.shrink_old_enabled = !new.shrink_old_enabled;
+        new.shrink_old_days += 5;
+        assert!(!restarts_buffer(&old, &new));
+        new.replay_seconds += 30;
+        assert!(restarts_buffer(&old, &new));
+    }
+}

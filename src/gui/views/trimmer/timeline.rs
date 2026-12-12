@@ -282,10 +282,15 @@ fn cache_dir(video: &Path) -> PathBuf {
 
 /// Draws the timeline and returns a seek target when the user scrubs or drags a handle.
 pub fn render_timeline(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) -> Option<Duration> {
+    render_timeline_sized(ui, theme, state, None)
+}
+
+/// `strip_h`: the filmstrip height, or None to pick one from the width.
+pub fn render_timeline_sized(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState, strip_h: Option<f32>) -> Option<Duration> {
     let mut seek = None;
     let width = ui.available_width();
     // Taller on wide windows, so the filmstrip doesn't turn into a thin ribbon.
-    let strip_h = (width * 0.045).clamp(64.0, 104.0);
+    let strip_h = strip_h.unwrap_or((width * 0.045).clamp(64.0, 104.0));
 
     let num_overlays = state.export.overlays.len();
     let lane_h = 16.0;
