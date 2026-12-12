@@ -556,6 +556,28 @@ pub fn run_daemon() -> anyhow::Result<()> {
         }
     });
 
+    // The daemon belongs to the desktop session it was started in. When that session's
+    // display goes away (Steam Deck: switching between Gaming Mode and the desktop) the
+    // recorder can't open a window on it any more, so end like at a logout; the next
+    // session starts a fresh daemon (its autostart entry, or the Decky plugin).
+    #[cfg(target_os = "linux")]
+    if let Some(socket) = session_display_socket() {
+        std::thread::spawn(move || {
+            let mut misses = 0;
+            loop {
+                std::thread::sleep(Duration::from_secs(1));
+                misses = if display_gone(&socket) { misses + 1 } else { 0 };
+                if misses >= 2 {
+                    eprintln!("[daemon] the session's display {} is gone; exiting", socket.display());
+                    unsafe {
+                        libc::kill(libc::getpid(), libc::SIGTERM);
+                    }
+                    return;
+                }
+            }
+        });
+    }
+
     // Finish recordings cleanly when the session logs out or the service is stopped.
     #[cfg(unix)]
     {
@@ -663,5 +685,48 @@ mod tests {
     fn test_daemon_log_path() {
         let p = log_path();
         assert!(p.ends_with("daemon.log"));
+    }
+}
+
+/// The Wayland socket of the session this daemon was started in.
+#[cfg(target_os = "linux")]
+fn session_display_socket() -> Option<std::path::PathBuf> {
+    let display = std::env::var("WAYLAND_DISPLAY").ok().filter(|d| !d.is_empty())?;
+    let path = std::path::PathBuf::from(&display);
+    if path.is_absolute() {
+        return Some(path);
+    }
+    let runtime = std::env::var("XDG_RUNTIME_DIR").ok().filter(|d| !d.is_empty())?;
+    Some(std::path::Path::new(&runtime).join(display))
+}
+
+/// True when nothing answers on the display socket any more. A Flatpak sees the
+/// socket it started with even after the compositor quit, so try to connect rather
+/// than check that the file exists.
+#[cfg(target_os = "linux")]
+fn display_gone(socket: &std::path::Path) -> bool {
+    match std::os::unix::net::UnixStream::connect(socket) {
+        Ok(_) => false,
+        Err(e) => matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused),
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod display_tests {
+    use super::*;
+
+    #[test]
+    fn a_closed_display_socket_counts_as_gone() {
+        let dir = std::env::temp_dir().join(format!("lapse-display-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("wayland-test");
+        let _ = std::fs::remove_file(&path);
+        assert!(display_gone(&path));
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        assert!(!display_gone(&path));
+        drop(listener);
+        // The file stays behind, as in a Flatpak sandbox; nobody answers.
+        assert!(display_gone(&path));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
