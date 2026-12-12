@@ -171,6 +171,11 @@ pub struct Config {
     /// Hardware-accelerated GPU preview via libmpv in the trimmer.
     #[serde(default = "default_true")]
     pub mpv_preview: bool,
+    /// The new interface (beta): panels you can move around in the clip editor.
+    pub beta_ui: bool,
+    /// Springy motion when a selection moves (tabs, menus, option rows).
+    #[serde(default = "default_true")]
+    pub wobbly_motion: bool,
 }
 
 /// A mouse button (Linux input code, e.g. 275 = side "back" button) plus held modifier
@@ -505,6 +510,8 @@ impl Default for Config {
             voice_sensitivity: 1.0,
             voice_beep: true,
             mpv_preview: true,
+            beta_ui: false,
+            wobbly_motion: true,
         }
     }
 }

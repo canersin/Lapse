@@ -4,7 +4,7 @@ use rfd::FileDialog;
 
 use crate::config::Config;
 use crate::gui::components::dropdown::{m3_dropdown, m3_dropdown_sized};
-use crate::gui::components::motion::{ease_out, hover_t, lerp_color, m3_switch, pulse, spring_rect, FAST, MEDIUM};
+use crate::gui::components::motion::{ease_out, hover_t, lerp_color, m3_switch, pulse, slide_rect, FAST, MEDIUM};
 use crate::hotkeys::HotkeyEvent;
 use crate::hardware::audio::AudioDevice;
 use crate::hardware::gpu::GpuDevice;
@@ -195,7 +195,7 @@ pub fn render_settings(
                     }
                     if let Some(target) = active_rect {
                         // Kept inside the bar, so a far jump squashes against its end.
-                        let pill = spring_rect(ui.ctx(), tab_id.with("pill"), target).intersect(ui.min_rect());
+                        let pill = slide_rect(ui.ctx(), tab_id.with("pill"), target).intersect(ui.min_rect());
                         ui.painter().set(
                             pill_slot,
                             egui::Shape::Rect(egui::epaint::RectShape::new(
@@ -255,6 +255,8 @@ pub fn render_settings(
                     }
                     5 => {
                         capture::render_language(ui, theme, config);
+                        ui.add_space(14.0);
+                        render_interface_card(ui, theme, config);
                         ui.add_space(14.0);
                         render_appearance_tab(ui, theme, palette_kind);
                     }
@@ -2280,6 +2282,29 @@ fn render_streamable(ui: &mut egui::Ui, theme: &MonetTheme) {
         d.insert_temp(email_id, email);
         d.insert_temp(pass_id, password);
         d.insert_temp(status_id, status);
+    });
+}
+
+fn render_interface_card(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut Config) {
+    m3_section_card(ui, theme, Some(IconKind::Palette), t("Interface"), None, |ui| {
+        m3_setting_row(
+            ui,
+            theme,
+            t("New interface (beta)"),
+            t("Arrange the clip editor yourself: drag a panel's tab to move it, put panels side by side or stack them as tabs. Turn off to go back to the classic layout."),
+            |ui| {
+                m3_switch(ui, theme, &mut config.beta_ui);
+            },
+        );
+        m3_setting_row(
+            ui,
+            theme,
+            t("Springy animations"),
+            t("Selections bounce a little as they slide to a new place."),
+            |ui| {
+                m3_switch(ui, theme, &mut config.wobbly_motion);
+            },
+        );
     });
 }
 

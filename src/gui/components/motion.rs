@@ -36,6 +36,28 @@ struct SpringRectState {
     v_bottom: f32,
 }
 
+static WOBBLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Turns the springy selection motion on or off for the whole app (a setting).
+pub fn set_wobbly(on: bool) {
+    WOBBLY.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn wobbly() -> bool {
+    WOBBLY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Moves a selection highlight to `target`: springy when that setting is on,
+/// otherwise a plain ease.
+pub fn slide_rect(ctx: &egui::Context, id: Id, target: Rect) -> Rect {
+    if wobbly() {
+        return spring_rect(ctx, id, target);
+    }
+    let x = ctx.animate_value_with_time(id.with("x"), target.left(), MEDIUM);
+    let y = ctx.animate_value_with_time(id.with("y"), target.top(), MEDIUM);
+    Rect::from_min_size(Pos2::new(x, y), target.size())
+}
+
 /// Animates a [`Rect`] towards `target` with a damped spring per edge.
 /// The leading horizontal edge is stiffer than the trailing edge so sliding pills
 /// stretch slightly in motion and settle with a subtle wobble.
@@ -66,7 +88,14 @@ pub fn spring_rect(ctx: &egui::Context, id: Id, target: Rect) -> Rect {
     } else {
         (300.0_f32, 300.0_f32)
     };
-    let k_vert = 300.0_f32;
+    let dy = target.center().y - 0.5 * (s.top + s.bottom);
+    let (k_top, k_bottom) = if dy > 0.5 {
+        (230.0_f32, 420.0_f32)
+    } else if dy < -0.5 {
+        (420.0_f32, 230.0_f32)
+    } else {
+        (300.0_f32, 300.0_f32)
+    };
 
     let step = |x: &mut f32, v: &mut f32, goal: f32, k: f32| {
         let c = 2.0 * ratio * k.sqrt();
@@ -77,8 +106,8 @@ pub fn spring_rect(ctx: &egui::Context, id: Id, target: Rect) -> Rect {
 
     step(&mut s.left, &mut s.v_left, target.left(), k_left);
     step(&mut s.right, &mut s.v_right, target.right(), k_right);
-    step(&mut s.top, &mut s.v_top, target.top(), k_vert);
-    step(&mut s.bottom, &mut s.v_bottom, target.bottom(), k_vert);
+    step(&mut s.top, &mut s.v_top, target.top(), k_top);
+    step(&mut s.bottom, &mut s.v_bottom, target.bottom(), k_bottom);
 
     let settled = (s.left - target.left()).abs() < 0.3
         && (s.right - target.right()).abs() < 0.3

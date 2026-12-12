@@ -29,6 +29,7 @@ ureq = "2.12"
 ring = "0.17"
 trash = "5"
 arboard = { version = "3.6", features = ["wayland-data-control"] }
+egui_dock = "0.11"
 egui_extras = { version = "0.26", features = ["all_loaders"] }
 nnnoiseless = { version = "0.5", default-features = false }
 

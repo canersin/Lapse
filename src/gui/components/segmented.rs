@@ -1,6 +1,6 @@
 use eframe::egui::{self, Align2, FontId, Rect, Response, Sense, Stroke, Vec2};
 
-use crate::gui::components::motion::{lerp_color, MEDIUM};
+use crate::gui::components::motion::{lerp_color, slide_rect, MEDIUM};
 use crate::gui::theme::{M3Shapes, MonetTheme};
 
 /// A row of mutually exclusive options with a highlight that slides to the selection.
@@ -29,9 +29,7 @@ pub fn segmented<T: PartialEq + Clone>(
     };
 
     if let Some(i) = selected {
-        let target_x = seg_rect(i).left();
-        let x = ui.ctx().animate_value_with_time(egui::Id::new(id).with("pill"), target_x, MEDIUM);
-        let pill = Rect::from_min_size(egui::pos2(x, outer.top() + 4.0), seg_rect(i).size());
+        let pill = slide_rect(ui.ctx(), egui::Id::new(id).with("pill"), seg_rect(i));
         painter.rect_filled(pill, M3Shapes::FULL, theme.primary);
     }
 

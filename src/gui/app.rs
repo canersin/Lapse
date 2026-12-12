@@ -310,6 +310,7 @@ impl eframe::App for LapseApp {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        crate::gui::components::motion::set_wobbly(self.config.wobbly_motion);
         // vsync is off, so every input event repaints at once: a 1000 Hz mouse while
         // scrolling or resizing meant ~1000 frames a second. Cap the frame rate instead.
         let since = self.last_frame.elapsed();
@@ -685,7 +686,7 @@ impl eframe::App for LapseApp {
                 }
 
                 if self.player_state.is_some() {
-                    render_player(&mut self.player_state, &self.theme, &self.config.save_path, ui, ctx);
+                    render_player(&mut self.player_state, &self.theme, &self.config.save_path, self.config.beta_ui, ui, ctx);
                 } else {
                     match self.state.active_tab {
                         NavigationTab::Home => {

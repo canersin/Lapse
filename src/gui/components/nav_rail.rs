@@ -184,8 +184,7 @@ pub fn render_nav_rail(
 
             if let Some(target) = selected_rect {
                 let ctx = ui.ctx().clone();
-                let y = ctx.animate_value_with_time(egui::Id::new("nav_indicator_y"), target.top(), MEDIUM);
-                let pill = Rect::from_min_size(egui::pos2(target.left(), y), target.size());
+                let pill = crate::gui::components::motion::slide_rect(&ctx, egui::Id::new("nav_indicator"), target);
                 let accent_bar = Rect::from_min_size(
                     egui::pos2(pill.left() + 6.0, pill.top() + 11.0),
                     Vec2::new(3.0, pill.height() - 22.0),

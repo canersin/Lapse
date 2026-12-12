@@ -5,6 +5,7 @@
 //! - `export_panel`: export presets and progress
 //! - `fullscreen`: full-window viewing with auto-hiding controls
 
+mod dock;
 pub mod engine;
 pub mod export_panel;
 mod fullscreen;
@@ -39,7 +40,7 @@ pub fn format_time(d: Duration) -> String {
     format!("{:02}:{:02}.{}", secs / 60, secs % 60, d.subsec_millis() / 100)
 }
 
-pub fn render_player(player_state: &mut Option<PlayerState>, theme: &MonetTheme, save_path: &std::path::Path, ui: &mut egui::Ui, ctx: &egui::Context) {
+pub fn render_player(player_state: &mut Option<PlayerState>, theme: &MonetTheme, save_path: &std::path::Path, beta_ui: bool, ui: &mut egui::Ui, ctx: &egui::Context) {
     let mut close = false;
     let mut seek: Option<Duration> = None;
     let mut open_other = None;
@@ -51,6 +52,13 @@ pub fn render_player(player_state: &mut Option<PlayerState>, theme: &MonetTheme,
         seek = Some(state.trim_start);
     }
 
+    if beta_ui {
+        close = header(ui, theme, state, save_path);
+        ui.add_space(8.0);
+        let (s, other) = dock::show(ui, theme, state);
+        seek = s.or(seek);
+        open_other = other;
+    } else {
     egui::ScrollArea::vertical()
         .id_source("trimmer_scroll")
         .auto_shrink([false; 2])
@@ -85,6 +93,7 @@ pub fn render_player(player_state: &mut Option<PlayerState>, theme: &MonetTheme,
             });
             ui.add_space(16.0);
         });
+    }
 
     if let Some(target) = seek {
         state.request_seek(target);
@@ -237,7 +246,7 @@ fn header(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState, save_p
     back
 }
 
-fn video(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState, size: Vec2) {
+pub(super) fn video(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState, size: Vec2) {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let painter = ui.painter();
     painter.rect_filled(rect, M3Shapes::LARGE, Color32::BLACK);
@@ -451,7 +460,7 @@ pub(super) fn round_button(ui: &mut egui::Ui, theme: &MonetTheme, icon: IconKind
     resp
 }
 
-fn transport(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) -> Option<Duration> {
+pub(super) fn transport(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) -> Option<Duration> {
     let mut seek = None;
     let frame = state.frame_duration();
     ui.horizontal(|ui| {
@@ -553,7 +562,7 @@ fn time_field(ui: &mut egui::Ui, value: &mut Duration, min: f32, max: f32) -> bo
 }
 
 /// One wrapped row: selection length, start/end fields, quick picks and loop.
-fn selection(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) -> Option<Duration> {
+pub(super) fn selection(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) -> Option<Duration> {
     let mut seek = None;
     let len = state.trim_end.saturating_sub(state.trim_start);
     let dur = state.duration.as_secs_f32();
