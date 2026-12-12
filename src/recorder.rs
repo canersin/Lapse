@@ -165,7 +165,20 @@ fn buffer_on_disk(config: &Config, fallback: bool, buffer_mb: f64, avail_mb: f64
 
 /// Monitor capture in the Flatpak needs gpu-screen-recorder's host helper, which only
 /// runs from a system-wide install; otherwise Lapse records through the portal.
+/// Set once direct (KMS) capture has failed to start in this run, e.g. when its
+/// helper needs root through pkexec and no password can be given (Steam Deck's
+/// `deck` user has none by default). The screen is shared through the portal then.
+static KMS_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// gpu-screen-recorder's error when its KMS helper could not be started.
+pub(super) fn is_kms_start_error(err: &str) -> bool {
+    err.contains("gsr_kms_client_init") || err.contains("kms server died or never started")
+}
+
 fn kms_capture_available() -> bool {
+    if KMS_FAILED.load(Ordering::Relaxed) {
+        return false;
+    }
     if !crate::hardware::procs::in_flatpak() {
         return true;
     }
@@ -1347,6 +1360,13 @@ impl Recorder {
                 let reason = stderr_err.unwrap_or_else(|| format!("gpu-screen-recorder exited ({})", status));
                 self.last_error = Some(reason.clone());
                 eprintln!("Lapse: recorder exited unexpectedly: {}", reason);
+                if is_kms_start_error(&reason) && !KMS_FAILED.swap(true, Ordering::Relaxed) {
+                    eprintln!("Lapse: direct screen capture is not available; sharing the screen through the portal");
+                    notify_async(
+                        "Lapse",
+                        "Direct screen capture isn't allowed here, so Lapse uses screen sharing. Pick your screen in the dialog once.",
+                    );
+                }
 
                 if was == RecordingMode::Continuous {
                     notify_async("Lapse - Recording stopped", &reason);
@@ -2816,5 +2836,12 @@ mod restart_tests {
         assert!(!restarts_buffer(&old, &new));
         new.replay_seconds += 30;
         assert!(restarts_buffer(&old, &new));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_failed_kms_helper_is_recognised() {
+        assert!(super::linux::is_kms_start_error("gsr error: gsr_kms_client_init: kms server died or never started, exit code: 127"));
+        assert!(!super::linux::is_kms_start_error("gsr error: -a default_output was specified but no default audio output"));
     }
 }
