@@ -206,12 +206,14 @@ pub fn render_about(
                         ("Space", "Play / Pause Video Clip"),
                         ("M", "Mute / Unmute Clip Audio"),
                         ("Left / Right", "Seek Backward / Forward 5 seconds"),
+                        ("Shift + Left / Right", "Seek Backward / Forward 1 second"),
                         ("J / L", "Seek Backward / Forward 10 seconds"),
                         ("F", "Fullscreen (Esc to leave)"),
                         ("0 - 9", "Jump to 0-90% of the clip"),
                         ("Up / Down", "Volume"),
                         (", / .", "Previous / next frame"),
                         ("I / O", "Set selection start / end"),
+                        ("Ctrl + Z / Ctrl + Y", "Undo / redo an edit"),
                     ];
 
                     for (key, desc) in shortcuts {

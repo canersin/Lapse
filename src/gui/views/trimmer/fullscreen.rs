@@ -38,6 +38,7 @@ pub fn render_fullscreen(player_state: &mut Option<PlayerState>, theme: &MonetTh
         }
         let image = Rect::from_center_size(full.center(), size);
         state.paint_video(ui, image);
+        super::draw_seek_flash(ui, image);
     } else {
         ui.put(Rect::from_center_size(full.center(), Vec2::splat(40.0)), egui::Spinner::new().size(40.0));
     }

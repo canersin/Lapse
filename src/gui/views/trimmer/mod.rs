@@ -116,7 +116,7 @@ pub fn render_player(player_state: &mut Option<PlayerState>, theme: &MonetTheme,
     }
 }
 
-/// YouTube-style keys: Space/K play, J/L 10 s, arrows 5 s and volume, F fullscreen,
+/// YouTube-style keys: Space/K play, J/L 10 s, arrows 5 s (Shift: 1 s) and volume, F fullscreen,
 /// M mute, 0-9 jump to 0-90 %, Home/End, , . frame step, I/O selection.
 pub(super) fn handle_keys(ui: &egui::Ui, state: &mut PlayerState, seek: &mut Option<Duration>) {
     // Don't steal keys while the user types a file name or edits text overlay.
@@ -143,17 +143,36 @@ pub(super) fn handle_keys(ui: &egui::Ui, state: &mut PlayerState, seek: &mut Opt
     if pressed(Key::Space) || pressed(Key::K) {
         state.toggle_play();
     }
+    // The arrows always seek: a clicked button or slider keeps keyboard focus in egui,
+    // and the arrows would otherwise move that focus or change the volume instead.
+    if [Key::ArrowLeft, Key::ArrowRight, Key::ArrowUp, Key::ArrowDown].into_iter().any(pressed) {
+        ui.memory_mut(|m| {
+            if let Some(id) = m.focus() {
+                m.surrender_focus(id);
+            }
+        });
+    }
+    // Shift: a short step.
+    let step = if shift { 1 } else { 5 };
+    let mut jumped: Option<i64> = None;
     if pressed(Key::ArrowLeft) {
-        *seek = Some(back(state, 5));
+        *seek = Some(back(state, step));
+        jumped = Some(-(step as i64));
     }
     if pressed(Key::ArrowRight) {
-        *seek = Some(fwd(state, 5));
+        *seek = Some(fwd(state, step));
+        jumped = Some(step as i64);
     }
     if pressed(Key::J) {
         *seek = Some(back(state, 10));
+        jumped = Some(-10);
     }
     if pressed(Key::L) {
         *seek = Some(fwd(state, 10));
+        jumped = Some(10);
+    }
+    if let Some(secs) = jumped {
+        ui.ctx().data_mut(|d| d.insert_temp(seek_flash_id(), (secs, ui.input(|i| i.time))));
     }
     if pressed(Key::Home) {
         *seek = Some(Duration::ZERO);
@@ -313,6 +332,7 @@ pub(super) fn video(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerSta
         }
         let image_rect = Rect::from_center_size(rect.center(), target);
         state.paint_video(ui, image_rect);
+        draw_seek_flash(ui, image_rect);
 
         let output_rect = if let Some(crop) = state.export.crop.as_ref() {
             Rect::from_min_max(
@@ -691,4 +711,27 @@ fn save_frame(video: &std::path::Path, at: Duration) {
         let msg = if ok { format!("{} {}", t("Saved"), name) } else { t("Couldn't save the frame").to_string() };
         *FRAME_RESULT.lock().unwrap_or_else(|e| e.into_inner()) = Some((msg, std::time::Instant::now()));
     });
+}
+
+fn seek_flash_id() -> egui::Id {
+    egui::Id::new("trimmer_seek_flash")
+}
+
+/// "−5 s" / "+5 s" over the video for a moment after a jump with the keys.
+pub(super) fn draw_seek_flash(ui: &egui::Ui, video: Rect) {
+    let Some((secs, at)) = ui.ctx().data(|d| d.get_temp::<(i64, f64)>(seek_flash_id())) else { return };
+    let age = (ui.input(|i| i.time) - at) as f32;
+    if !(0.0..0.7).contains(&age) {
+        return;
+    }
+    let fade = (1.0 - (age - 0.4).max(0.0) / 0.3).clamp(0.0, 1.0);
+    let text = if secs < 0 { format!("◀◀  {} s", secs) } else { format!("+{} s  ▶▶", secs) };
+    let x = if secs < 0 { video.left() + video.width() * 0.2 } else { video.right() - video.width() * 0.2 };
+    let center = Pos2::new(x, video.center().y);
+    let painter = ui.painter();
+    let galley = painter.layout_no_wrap(text, egui::FontId::proportional(22.0), Color32::from_white_alpha((255.0 * fade) as u8));
+    let bubble = Rect::from_center_size(center, galley.size() + Vec2::new(28.0, 16.0));
+    painter.rect_filled(bubble, bubble.height() / 2.0, Color32::from_black_alpha((150.0 * fade) as u8));
+    painter.galley(bubble.center() - galley.size() / 2.0, galley, Color32::WHITE);
+    ui.ctx().request_repaint();
 }
