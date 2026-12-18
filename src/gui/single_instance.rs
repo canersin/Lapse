@@ -14,7 +14,10 @@ use std::sync::Arc;
 
 #[cfg(unix)]
 fn socket_path() -> PathBuf {
-    let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    // LAPSE_TEST_RT: a test window keeps its own lock and open requests, apart from a
+    // Lapse that is really open (never reusing its runtime folder, which would start a
+    // second recorder).
+    let dir = std::env::var_os("LAPSE_TEST_RT").or_else(|| std::env::var_os("XDG_RUNTIME_DIR")).map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
     dir.join("lapse-gui.sock")
 }
 

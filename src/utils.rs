@@ -88,7 +88,7 @@ pub fn send_notification(summary: &str, body: &str, _icon: &str) {
 
 /// File the GUI watches: a clip path written here opens in the trimmer.
 pub fn open_request_path() -> std::path::PathBuf {
-    let dir = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let dir = std::env::var_os("LAPSE_TEST_RT").or_else(|| std::env::var_os("XDG_RUNTIME_DIR")).map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
     dir.join("lapse-open-request")
 }
 

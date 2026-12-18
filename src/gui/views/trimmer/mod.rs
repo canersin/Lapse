@@ -184,7 +184,10 @@ pub(super) fn handle_keys(ui: &egui::Ui, state: &mut PlayerState, seek: &mut Opt
         jumped = Some(10);
     }
     if let Some(secs) = jumped {
-        ui.ctx().data_mut(|d| d.insert_temp(seek_flash_id(), (secs, ui.input(|i| i.time))));
+        // Read the time first: asking egui anything inside data_mut locks it twice and
+        // freezes the window for good.
+        let now = ui.input(|i| i.time);
+        ui.ctx().data_mut(|d| d.insert_temp(seek_flash_id(), (secs, now)));
     }
     if pressed(Key::Home) {
         *seek = Some(Duration::ZERO);
