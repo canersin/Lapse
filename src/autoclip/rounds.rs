@@ -17,6 +17,10 @@ const NEXT_ROUND_WAIT: Duration = Duration::from_secs(10);
 /// Left the server mid-round: save anyway once this much time has passed since the last kill.
 const GIVE_UP_AFTER_KILL: Duration = Duration::from_secs(180);
 
+/// Modes without rounds: the whole match counts as one round there, so its end would
+/// save every kill of the match as one long clip.
+const NO_ROUNDS: [&str; 2] = ["deathmatch", "gungameprogressive"];
+
 /// Kills of the local player in the current round.
 #[derive(Default, Debug)]
 pub(super) struct RoundTracker {
@@ -95,6 +99,11 @@ impl RoundTracker {
     }
 
     pub(super) fn update(&mut self, state: &serde_json::Value, min_kills: u32, now: Instant) -> Action {
+        if state.pointer("/map/mode").and_then(|v| v.as_str()).is_some_and(|m| NO_ROUNDS.contains(&m)) {
+            // Forget everything, so nothing from this match is saved later either.
+            *self = RoundTracker::default();
+            return Action::Nothing;
+        }
         let round = state.pointer("/map/round").and_then(|v| v.as_i64());
         let phase = state.pointer("/round/phase").and_then(|v| v.as_str());
         if let Some(map) = state.pointer("/map/name").and_then(|v| v.as_str()) {
@@ -249,5 +258,36 @@ mod tests {
         spectating["player"]["steamid"] = json!("999");
         t.update(&spectating, 2, at(t0, 20));
         assert_eq!(t.kills, 0);
+    }
+
+    #[test]
+    fn deathmatch_and_arms_race_never_save() {
+        for mode in ["deathmatch", "gungameprogressive"] {
+            let mut t = RoundTracker::default();
+            let t0 = Instant::now();
+            let dm = |kills: u64, phase: &str| {
+                let mut s = state(0, kills, phase);
+                s["map"]["mode"] = json!(mode);
+                s
+            };
+            for k in 0..40 {
+                assert_eq!(t.update(&dm(k, "live"), 2, at(t0, k)), Action::Nothing);
+            }
+            assert_eq!(t.update(&dm(40, "over"), 2, at(t0, 41)), Action::Nothing);
+            assert_eq!(t.poll(2, at(t0, 100)), Action::Nothing);
+            assert_eq!(t.take_new_kills(), 0);
+        }
+        // Competitive still saves.
+        let mut t = RoundTracker::default();
+        let t0 = Instant::now();
+        let comp = |kills: u64, phase: &str| {
+            let mut s = state(3, kills, phase);
+            s["map"]["mode"] = json!("competitive");
+            s
+        };
+        t.update(&comp(0, "live"), 2, t0);
+        t.update(&comp(2, "live"), 2, at(t0, 1));
+        t.update(&comp(2, "over"), 2, at(t0, 2));
+        assert!(matches!(t.poll(2, at(t0, 20)), Action::Save { kills: 2, .. }));
     }
 }
