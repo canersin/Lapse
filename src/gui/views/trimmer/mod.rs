@@ -9,7 +9,9 @@ mod dock;
 pub mod engine;
 pub mod export_panel;
 mod history;
+pub mod mini;
 mod saved;
+mod stickers;
 mod fullscreen;
 pub mod mpv;
 pub mod overlays;
@@ -42,7 +44,8 @@ pub fn format_time(d: Duration) -> String {
     format!("{:02}:{:02}.{}", secs / 60, secs % 60, d.subsec_millis() / 100)
 }
 
-pub fn render_player(player_state: &mut Option<PlayerState>, theme: &MonetTheme, save_path: &std::path::Path, beta_ui: bool, ui: &mut egui::Ui, ctx: &egui::Context) {
+/// `on_close` gets the player when the editor is left with its back button.
+pub fn render_player(player_state: &mut Option<PlayerState>, theme: &MonetTheme, save_path: &std::path::Path, beta_ui: bool, ui: &mut egui::Ui, ctx: &egui::Context, on_close: &mut dyn FnMut(&mut Option<PlayerState>)) {
     let mut close = false;
     let mut seek: Option<Duration> = None;
     let mut open_other = None;
@@ -110,9 +113,7 @@ pub fn render_player(player_state: &mut Option<PlayerState>, theme: &MonetTheme,
         state.request_seek(target);
     }
     if close {
-        if let Some(mut s) = player_state.take() {
-            s.stop();
-        }
+        on_close(player_state);
     } else if let Some(path) = open_other {
         if let Some(mut s) = player_state.take() {
             s.stop();

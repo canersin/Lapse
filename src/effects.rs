@@ -71,7 +71,22 @@ pub struct Effects {
     pub inserts: Vec<Insert>,
     /// A short dip to black (and sound) where parts meet: at cuts and around videos put in.
     pub smooth: bool,
+    /// Still frames: (at, seconds). The picture stops at `at` for that long, the sound is silent.
+    pub freezes: Vec<(f64, f64)>,
+    /// Rewinds: (from, to). On reaching `to`, that stretch plays backwards fast, then the clip goes on.
+    pub rewinds: Vec<(f64, f64)>,
+    /// Slow motion slows down and speeds up again gradually instead of at once.
+    pub ease_slow: bool,
+    /// For the TikTok & Shorts format: the whole picture in the middle, the space above
+    /// and below filled with a blurred copy instead of cropping. Applied by the export.
+    pub vertical_fill: bool,
+    /// The card from card.json in the config folder before / after the clip. Applied by the export.
+    pub intro: bool,
+    pub outro: bool,
 }
+
+/// How fast a rewind plays backwards.
+pub const REWIND_SPEED: f64 = 2.0;
 
 impl Default for Effects {
     fn default() -> Self {
@@ -85,6 +100,12 @@ impl Default for Effects {
             color: ColorAdjust::default(),
             inserts: Vec::new(),
             smooth: false,
+            freezes: Vec::new(),
+            rewinds: Vec::new(),
+            ease_slow: false,
+            vertical_fill: false,
+            intro: false,
+            outro: false,
         }
     }
 }
@@ -99,6 +120,8 @@ impl Effects {
             && (self.fade_out).abs() < 0.001
             && self.color.is_neutral()
             && self.inserts.is_empty()
+            && self.freezes.is_empty()
+            && self.rewinds.is_empty()
     }
 }
 
@@ -116,12 +139,45 @@ pub struct Piece {
     pub from: f64,
     pub to: f64,
     pub speed: f64,
+    /// Seconds the last frame stays on screen after the piece.
+    pub hold: f64,
+    /// Played backwards (a rewind).
+    pub reverse: bool,
 }
 
 impl Piece {
     pub fn out_len(&self) -> f64 {
-        (self.to - self.from) / self.speed
+        (self.to - self.from) / self.speed + self.hold
     }
+}
+
+/// Slow parts as they play: with `ease_slow` each one gets a few steps down to its
+/// speed at the start and back up at the end.
+pub fn slow_parts(fx: &Effects) -> Vec<SlowPart> {
+    if !fx.ease_slow {
+        return fx.slow.clone();
+    }
+    let mut out = Vec::new();
+    for sp in &fx.slow {
+        let (a, b) = (sp.from.min(sp.to), sp.from.max(sp.to));
+        let f = sp.factor.clamp(0.25, 1.0);
+        let ramp = ((b - a) / 3.0).min(0.6);
+        if ramp < 0.09 || f >= 0.999 {
+            out.push(sp.clone());
+            continue;
+        }
+        let step = ramp / 3.0;
+        for i in 0..3 {
+            let g = 1.0 - (1.0 - f) * (i as f32 + 1.0) / 4.0;
+            out.push(SlowPart { from: a + step * i as f64, to: a + step * (i + 1) as f64, factor: g });
+        }
+        out.push(SlowPart { from: a + ramp, to: b - ramp, factor: f });
+        for i in 0..3 {
+            let g = 1.0 - (1.0 - f) * (3 - i) as f32 / 4.0;
+            out.push(SlowPart { from: b - ramp + step * i as f64, to: b - ramp + step * (i + 1) as f64, factor: g });
+        }
+    }
+    out
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -244,10 +300,21 @@ pub fn pieces(start: f64, end: f64, fx: &Effects) -> Vec<Piece> {
         .map(|&(a, b)| (start + a, start + b))
         .collect();
 
+    let slow = slow_parts(fx);
     // Collect all split points strictly inside each segment
     let mut all_splits: Vec<f64> = Vec::new();
     for &(s, e) in &abs_segs {
-        for sp in &fx.slow {
+        for &(at, _) in &fx.freezes {
+            if at > s && at < e {
+                all_splits.push(at);
+            }
+        }
+        for &(_, to) in &fx.rewinds {
+            if to > s && to < e {
+                all_splits.push(to);
+            }
+        }
+        for sp in &slow {
             if sp.from > s && sp.from < e {
                 all_splits.push(sp.from);
             }
@@ -284,7 +351,7 @@ pub fn pieces(start: f64, end: f64, fx: &Effects) -> Vec<Piece> {
         .iter()
         .map(|&(from, to)| {
             let mut best = base_speed;
-            for sp in &fx.slow {
+            for sp in &slow {
                 if sp.from <= from + 1e-9 && sp.to >= to - 1e-9 {
                     let f = (sp.factor as f64).clamp(0.25, 1.0);
                     let spd = base_speed * f;
@@ -307,6 +374,13 @@ pub fn pieces(start: f64, end: f64, fx: &Effects) -> Vec<Piece> {
             from,
             to,
             speed: spd,
+            hold: fx
+                .freezes
+                .iter()
+                .filter(|(at, len)| (at - to).abs() < 1e-6 && *len > 0.0)
+                .map(|(_, len)| len.min(10.0))
+                .sum(),
+            reverse: false,
         })
         .collect();
 
@@ -324,21 +398,33 @@ pub fn pieces(start: f64, end: f64, fx: &Effects) -> Vec<Piece> {
             .unwrap_or(std::cmp::Ordering::Equal)
     });
 
+    // Videos put in and rewinds, each placed where the clip reaches its point.
+    let mut extras: Vec<(f64, Piece)> = valid_inserts
+        .iter()
+        .map(|&ii| {
+            let ins = &fx.inserts[ii];
+            (ins.at, Piece { source: Source::Insert(ii), from: ins.from, to: ins.to, speed: 1.0, hold: 0.0, reverse: false })
+        })
+        .collect();
+    for &(from, to) in &fx.rewinds {
+        let (a, b) = (from.min(to).max(start), from.max(to));
+        // Only where the clip actually plays up to `to`.
+        let shown = main_vec.iter().any(|p| (p.to - b).abs() < 1e-6);
+        if b - a >= 0.1 && shown {
+            extras.push((b, Piece { source: Source::Main, from: a, to: b, speed: REWIND_SPEED, hold: 0.0, reverse: true }));
+        }
+    }
+    extras.sort_by(|a, b| a.0.total_cmp(&b.0));
+
     let mut result: Vec<Piece> = Vec::new();
     let mut mi = 0;
 
-    for &ii in &valid_inserts {
-        let ins = &fx.inserts[ii];
-        while mi < main_vec.len() && main_vec[mi].from < ins.at - 1e-9 {
+    for (at, piece) in extras {
+        while mi < main_vec.len() && main_vec[mi].from < at - 1e-9 {
             result.push(main_vec[mi].clone());
             mi += 1;
         }
-        result.push(Piece {
-            source: Source::Insert(ii),
-            from: ins.from,
-            to: ins.to,
-            speed: 1.0,
-        });
+        result.push(piece);
     }
     while mi < main_vec.len() {
         result.push(main_vec[mi].clone());
@@ -362,11 +448,17 @@ pub fn output_time(start: f64, end: f64, fx: &Effects, t: f64) -> f64 {
 
     for p in &ps {
         match p.source {
+            // A rewind comes right after the clip reaches its end point.
+            Source::Main if p.reverse => {
+                if p.to <= t {
+                    acc += p.out_len();
+                }
+            }
             Source::Main => {
                 if t >= p.to {
                     acc += p.out_len();
                 } else if t > p.from {
-                    acc += (t - p.from) / p.speed;
+                    acc += ((t - p.from) / p.speed).min(p.out_len());
                     break;
                 } else {
                     break;
@@ -392,6 +484,7 @@ pub fn changes(start: f64, end: f64, fx: &Effects) -> bool {
             && (ps[0].from - start).abs() < 1e-6
             && (ps[0].to - end).abs() < 1e-6
             && (ps[0].speed - 1.0).abs() < 1e-6
+            && ps[0].hold == 0.0
         {
             return false;
         }
@@ -502,7 +595,9 @@ pub fn effects_pass_args(
 
         // Video
         chains.push(format!(
-            "[{n}:v:0]trim=start={a:.3}:end={b:.3},setpts=(PTS-STARTPTS)/{spd},scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},format=yuv420p{joins}[v{k}]",
+            "[{n}:v:0]trim=start={a:.3}:end={b:.3},setpts=PTS-STARTPTS,{rev}setpts=(PTS-STARTPTS)/{spd},scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},format=yuv420p{hold}{joins}[v{k}]",
+            rev = if p.reverse { "reverse," } else { "" },
+            hold = if p.hold > 0.0 { format!(",tpad=stop_mode=clone:stop_duration={:.3}", p.hold) } else { String::new() },
             joins = video_joins(k, p.out_len()),
             n = src_idx,
             a = a,
@@ -520,7 +615,9 @@ pub fn effects_pass_args(
             let chain = match p.source {
                 Source::Main => {
                     format!(
-                        "[0:a:{j}]atrim=start={a:.3}:end={b:.3},asetpts=PTS-STARTPTS,{atempo},aresample=48000,aformat=channel_layouts=stereo[{label}]",
+                        "[0:a:{j}]atrim=start={a:.3}:end={b:.3},asetpts=PTS-STARTPTS,{rev}{atempo},aresample=48000,aformat=channel_layouts=stereo{hold}[{label}]",
+                        rev = if p.reverse { "areverse," } else { "" },
+                        hold = if p.hold > 0.0 { format!(",apad=pad_dur={:.3}", p.hold) } else { String::new() },
                         j = j,
                         a = a,
                         b = b,
@@ -804,6 +901,40 @@ mod tests {
         // duration: 2/2 + 6/2 = 1 + 3 = 4
         let dur = output_duration(0.0, 10.0, &fx);
         assert!((dur - 4.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn freezes_rewinds_and_eased_slow_motion() {
+        // 10 s clip; 1.5 s still at 3 s; at 8 s the 6..8 stretch plays back at 2x (1 s).
+        let fx = Effects { freezes: vec![(3.0, 1.5)], rewinds: vec![(6.0, 8.0)], ..Default::default() };
+        let ps = pieces(0.0, 10.0, &fx);
+        assert_eq!(ps.len(), 4, "{:?}", ps);
+        assert!((ps[0].to - 3.0).abs() < 1e-9 && (ps[0].hold - 1.5).abs() < 1e-9);
+        assert!(ps[2].reverse && (ps[2].out_len() - 1.0).abs() < 1e-9);
+        assert!((output_duration(0.0, 10.0, &fx) - 12.5).abs() < 1e-9);
+        // Something at 9 s lands after the still and the rewind.
+        assert!((output_time(0.0, 10.0, &fx, 9.0) - 11.5).abs() < 1e-9);
+        assert!((output_time(0.0, 10.0, &fx, 2.0) - 2.0).abs() < 1e-9);
+        assert!(changes(0.0, 10.0, &Effects { freezes: vec![(3.0, 1.0)], ..Default::default() }));
+        let args = effects_pass_args(Path::new("in.mp4"), 0.0, 10.0, &fx, 1, 1280, 720, 60.0, &[], false, Path::new("out.mkv"));
+        let graph = &args[args.iter().position(|a| a == "-filter_complex").unwrap() + 1];
+        assert!(graph.contains("tpad=stop_mode=clone:stop_duration=1.500[v0]"), "{}", graph);
+        assert!(graph.contains("apad=pad_dur=1.500[a0_0]"), "{}", graph);
+        assert!(graph.contains("setpts=PTS-STARTPTS,reverse,setpts=(PTS-STARTPTS)/2"), "{}", graph);
+        assert!(graph.contains("areverse,atempo=2"), "{}", graph);
+        // A rewind of a stretch that was cut away never plays.
+        let gone = Effects { cuts: vec![(7.0, 9.0)], rewinds: vec![(6.0, 8.0)], ..Default::default() };
+        assert!(pieces(0.0, 10.0, &gone).iter().all(|p| !p.reverse));
+
+        // Eased slow motion: same start and end, steps in between, a bit shorter than abrupt.
+        let slow = vec![SlowPart { from: 2.0, to: 6.0, factor: 0.5 }];
+        let eased = Effects { slow: slow.clone(), ease_slow: true, ..Default::default() };
+        let parts = slow_parts(&eased);
+        assert_eq!(parts.len(), 7);
+        assert!((parts[0].from - 2.0).abs() < 1e-9 && (parts[6].to - 6.0).abs() < 1e-9);
+        let abrupt = output_duration(0.0, 10.0, &Effects { slow, ..Default::default() });
+        let smooth = output_duration(0.0, 10.0, &eased);
+        assert!(smooth < abrupt && smooth > 10.0, "{} {}", smooth, abrupt);
     }
 
     #[test]

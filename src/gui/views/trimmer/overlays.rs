@@ -1065,6 +1065,8 @@ pub fn render_export_panel_overlays(ui: &mut egui::Ui, theme: &MonetTheme, state
         }
     });
 
+    sticker_row(ui, theme, state);
+
     if state.export.overlays.is_empty() {
         state.export.selected = None;
         return;
@@ -1479,4 +1481,68 @@ mod tests {
         assert_eq!(ov2.start, 5.0);
         assert_eq!(ov2.end, 8.0);
     }
+}
+
+/// Arrows, circles and emoji to point at something: picked here, they go on the video
+/// at the playhead for 3 seconds as a picture you can move and size like any other.
+fn sticker_row(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) {
+    use super::stickers::{draw_glyph, draw_shape, Shape};
+    const COLORS: [[u8; 4]; 4] = [[255, 59, 48, 255], [255, 214, 10, 255], [255, 255, 255, 255], [52, 199, 89, 255]];
+    const SHAPES: [(Shape, &str); 6] = [(Shape::Arrow, "➡"), (Shape::Circle, "○"), (Shape::Cross, "✖"), (Shape::Heart, "♥"), (Shape::Star, "★"), (Shape::Exclaim, "❗")];
+    const EMOJI: [char; 6] = ['🔥', '💀', '😂', '👑', '💯', '🎯'];
+    let color_id = egui::Id::new("sticker_color");
+    let mut ci: usize = ui.data(|d| d.get_temp(color_id)).unwrap_or(0);
+    let mut picked: Option<(String, Box<dyn FnOnce() -> Option<image::RgbaImage>>)> = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        ui.label(RichText::new(t("Stickers")).size(12.5).color(theme.on_surface_variant));
+        for (i, c) in COLORS.iter().enumerate() {
+            let (rect, resp) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::click());
+            let col = Color32::from_rgb(c[0], c[1], c[2]);
+            ui.painter().circle_filled(rect.center(), 7.0, col);
+            if i == ci {
+                ui.painter().circle_stroke(rect.center(), 8.5, egui::Stroke::new(2.0_f32, theme.on_surface));
+            }
+            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                ci = i;
+            }
+        }
+        ui.add_space(6.0);
+        let color = COLORS[ci];
+        let hex = format!("{:02x}{:02x}{:02x}", color[0], color[1], color[2]);
+        for (shape, label) in SHAPES {
+            if m3_small_button(ui, theme, label).clicked() {
+                picked = Some((format!("{}-{}", shape.key(), hex), Box::new(move || Some(draw_shape(shape, 256, color)))));
+            }
+        }
+        for c in EMOJI {
+            if m3_small_button(ui, theme, &c.to_string()).clicked() {
+                picked = Some((format!("emoji-{:x}-{}", c as u32, hex), Box::new(move || {
+                    let fonts = egui::FontDefinitions::default();
+                    let font = fonts.font_data.get("NotoEmoji-Regular")?;
+                    draw_glyph(&font.font, c, 256, color)
+                })));
+            }
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(color_id, ci));
+    let Some((name, draw)) = picked else { return };
+    let Ok(dir) = crate::config::Config::get_config_dir().map(|d| d.join("stickers")) else { return };
+    let path = dir.join(format!("{}.png", name));
+    if !path.is_file() {
+        let _ = std::fs::create_dir_all(&dir);
+        match draw() {
+            Some(img) if img.save(&path).is_ok() => {}
+            _ => return,
+        }
+    }
+    let now = state.current_time.as_secs_f64();
+    let end = state.trim_end.as_secs_f64();
+    let start = now.min(end - 0.5).max(state.trim_start.as_secs_f64());
+    let mut o = Overlay::new_image(path, start, (start + 3.0).min(end));
+    if let OverlayKind::Image { scale, .. } = &mut o.kind {
+        *scale = 0.15;
+    }
+    state.export.overlays.push(o);
+    state.export.selected = Some(state.export.overlays.len() - 1);
 }

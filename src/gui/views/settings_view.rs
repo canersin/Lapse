@@ -2322,6 +2322,17 @@ fn render_interface_card(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut Con
                 m3_switch(ui, theme, &mut config.wobbly_motion);
             },
         );
+        m3_setting_row(
+            ui,
+            theme,
+            t("Keep playing after the editor"),
+            t("A clip that is playing when you go back keeps playing small, in a corner of Lapse or in its own window."),
+            |ui| {
+                use crate::config::MiniPlayer;
+                let options = [(MiniPlayer::Off, t("Off")), (MiniPlayer::Corner, t("In a corner")), (MiniPlayer::Window, t("In a window"))];
+                crate::gui::components::segmented::segmented(ui, theme, "mini_player", &mut config.mini_player, &options, 90.0);
+            },
+        );
     });
 }
 

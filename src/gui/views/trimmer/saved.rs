@@ -257,6 +257,12 @@ fn effects_to_json(eff: &Effects) -> Value {
         },
         "inserts": inserts,
         "smooth": eff.smooth,
+        "freezes": eff.freezes.iter().map(|(a, b)| json!([a, b])).collect::<Vec<_>>(),
+        "rewinds": eff.rewinds.iter().map(|(a, b)| json!([a, b])).collect::<Vec<_>>(),
+        "ease_slow": eff.ease_slow,
+        "vertical_fill": eff.vertical_fill,
+        "intro": eff.intro,
+        "outro": eff.outro,
     })
 }
 
@@ -347,6 +353,14 @@ fn effects_from_json(v: &Value) -> Effects {
         .and_then(|v| v.as_bool())
         .unwrap_or(default.smooth);
 
+    let pairs = |key: &str| -> Vec<(f64, f64)> {
+        v.get(key)
+            .and_then(|v| v.as_array())
+            .map(|arr| arr.iter().filter_map(|p| Some((p.get(0)?.as_f64()?, p.get(1)?.as_f64()?))).collect())
+            .unwrap_or_default()
+    };
+    let flag = |key: &str| v.get(key).and_then(|v| v.as_bool()).unwrap_or(false);
+
     Effects {
         cuts,
         speed,
@@ -357,6 +371,12 @@ fn effects_from_json(v: &Value) -> Effects {
         color,
         inserts,
         smooth,
+        freezes: pairs("freezes"),
+        rewinds: pairs("rewinds"),
+        ease_slow: flag("ease_slow"),
+        vertical_fill: flag("vertical_fill"),
+        intro: flag("intro"),
+        outro: flag("outro"),
     }
 }
 
@@ -488,6 +508,12 @@ mod tests {
                     volume: 0.8,
                 }],
                 smooth: true,
+                freezes: vec![(3.0, 1.5)],
+                rewinds: vec![(6.0, 8.0)],
+                ease_slow: true,
+                vertical_fill: true,
+                intro: true,
+                outro: false,
             },
             overlays: vec![
                 Overlay {

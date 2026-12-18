@@ -47,6 +47,8 @@ pub struct LapseApp {
     prev_binding_hotkey: Option<crate::hotkeys::HotkeyEvent>,
     capture_start_seq: u64,
     pub player_state: Option<PlayerState>,
+    /// A clip that kept playing small after the editor was left.
+    pub mini_player: Option<PlayerState>,
     last_open_request_check: Instant,
     last_frame: Instant,
     /// Whether we put the window in fullscreen for the player.
@@ -177,6 +179,7 @@ impl LapseApp {
             prev_binding_hotkey: None,
             capture_start_seq: 0,
             player_state: None,
+            mini_player: None,
             last_open_request_check: Instant::now(),
             last_frame: Instant::now(),
             window_fullscreen: false,
@@ -497,6 +500,8 @@ impl eframe::App for LapseApp {
             let theme = self.theme;
             let player_state = &mut self.player_state;
             let background_exports = &mut self.background_exports;
+            let mini_player = &mut self.mini_player;
+            let mini_mode = self.config.mini_player;
             panel
                 .exact_height(70.0)
                 .frame(bar_frame)
@@ -512,10 +517,7 @@ impl eframe::App for LapseApp {
                         self.cached_clips.len(),
                         |cmd| dispatch_ipc(cmd),
                         |_new_tab| {
-                            if let Some(mut player) = player_state.take() {
-                                background_exports.adopt(&mut player);
-                                player.stop();
-                            }
+                            crate::gui::views::trimmer::mini::leave(player_state, background_exports, mini_player, mini_mode);
                         },
                     );
                 })
@@ -558,10 +560,7 @@ impl eframe::App for LapseApp {
                             dispatch_ipc(cmd);
                         },
                         |_new_tab| {
-                            if let Some(mut player) = self.player_state.take() {
-                                self.background_exports.adopt(&mut player);
-                                player.stop();
-                            }
+                            crate::gui::views::trimmer::mini::leave(&mut self.player_state, &mut self.background_exports, &mut self.mini_player, self.config.mini_player);
                         },
                     );
                 });
@@ -578,10 +577,7 @@ impl eframe::App for LapseApp {
                 let running = self.last_status.as_ref().is_some_and(|s| s.recording);
                 crate::gui::views::settings_view::apply_settings(ctx, &self.config, running, &dispatch_ipc);
             }
-            if let Some(mut player) = self.player_state.take() {
-                self.background_exports.adopt(&mut player);
-                player.stop();
-            }
+            crate::gui::views::trimmer::mini::leave(&mut self.player_state, &mut self.background_exports, &mut self.mini_player, self.config.mini_player);
         }
 
         egui::CentralPanel::default()
@@ -731,7 +727,10 @@ impl eframe::App for LapseApp {
                 }
 
                 if self.player_state.is_some() {
-                    render_player(&mut self.player_state, &self.theme, &self.config.save_path, self.config.beta_ui, ui, ctx);
+                    let (exports, mini, mode) = (&mut self.background_exports, &mut self.mini_player, self.config.mini_player);
+                    render_player(&mut self.player_state, &self.theme, &self.config.save_path, self.config.beta_ui, ui, ctx, &mut |p| {
+                        crate::gui::views::trimmer::mini::leave(p, exports, mini, mode);
+                    });
                 } else {
                     match self.state.active_tab {
                         NavigationTab::Home => {
@@ -826,6 +825,22 @@ impl eframe::App for LapseApp {
         }
 
         crate::gui::views::settings_view::render_restart_prompt(ctx, &self.theme, &mut self.config, &dispatch_ipc);
+        // The mini player: gone once another clip is open in the editor, back in the
+        // editor when asked, otherwise drawn on top.
+        if self.player_state.is_some() {
+            if let Some(mut m) = self.mini_player.take() {
+                m.stop();
+            }
+        }
+        if self.config.mini_player == crate::config::MiniPlayer::Off {
+            if let Some(mut m) = self.mini_player.take() {
+                m.stop();
+            }
+        }
+        crate::gui::views::trimmer::mini::show(ctx, &self.theme, &mut self.mini_player, self.config.mini_player);
+        if crate::gui::views::trimmer::mini::take_open(ctx) && self.player_state.is_none() {
+            self.player_state = self.mini_player.take();
+        }
         self.toasts.show(ctx, &self.theme);
         let content = {
             let mut r = ctx.screen_rect();

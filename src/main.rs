@@ -12,6 +12,7 @@ mod settings_cli;
 mod shrink;
 mod clip_index;
 mod client;
+mod card;
 mod config;
 mod daemon;
 mod denoise;

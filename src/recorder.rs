@@ -561,6 +561,7 @@ pub fn restarts_buffer(old: &Config, new: &Config) -> bool {
         c.beta_ui = d.beta_ui;
         c.wobbly_motion = d.wobbly_motion;
         c.sidebar_side = d.sidebar_side;
+        c.mini_player = d.mini_player;
         c
     };
     recording_view(old) != recording_view(new)

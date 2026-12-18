@@ -171,6 +171,8 @@ fn effects_body(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) 
     group_gap(ui);
     speed_group(ui, theme, state);
     group_gap(ui);
+    moments_group(ui, theme, state);
+    group_gap(ui);
     fades_group(ui, theme, state);
     group_gap(ui);
     egui::CollapsingHeader::new(egui::RichText::new(t("More")).size(12.5).color(theme.on_surface_variant))
@@ -517,6 +519,65 @@ fn speed_group(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) {
     if let Some(i) = remove {
         state.export.effects.slow.remove(i);
     }
+    let fx = &mut state.export.effects;
+    if !fx.slow.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            crate::gui::components::motion::m3_switch(ui, theme, &mut fx.ease_slow);
+            ui.label(egui::RichText::new(t("Ease in and out")).size(12.5).color(theme.on_surface));
+            hint(ui, theme, t("(slows down and speeds up gradually)"));
+        });
+    }
+}
+
+/// Freeze the picture for a moment, or play the last seconds backwards, at the playhead.
+fn moments_group(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) {
+    group_title(ui, theme, t("Freeze and rewind"));
+    let now = state.current_time.as_secs_f64();
+    let start = state.trim_start.as_secs_f64();
+    let fx = &mut state.export.effects;
+    ui.horizontal_wrapped(|ui| {
+        if m3_small_button(ui, theme, t("Freeze here"))
+            .on_hover_text(t("The picture stops at the playhead for a moment, then the clip goes on."))
+            .clicked()
+        {
+            fx.freezes.push((now, 1.0));
+        }
+        if m3_small_button(ui, theme, t("Rewind here"))
+            .on_hover_text(t("At the playhead, the last seconds play backwards, then the clip goes on."))
+            .clicked()
+            && now - start >= 0.5
+        {
+            fx.rewinds.push(((now - 2.0).max(start), now));
+        }
+    });
+    let mut remove_freeze = None;
+    for (i, (at, len)) in fx.freezes.iter_mut().enumerate() {
+        ui.horizontal_wrapped(|ui| {
+            time_label(ui, theme, format!("{} {}", t("Freeze at"), secs(*at)));
+            segmented(ui, theme, &format!("fx_freeze{}", i), len, &[(0.5, "0.5 s"), (1.0, "1 s"), (2.0, "2 s"), (3.0, "3 s")], 44.0);
+            if m3_small_button(ui, theme, "×").clicked() {
+                remove_freeze = Some(i);
+            }
+        });
+    }
+    if let Some(i) = remove_freeze {
+        fx.freezes.remove(i);
+    }
+    let mut remove_rewind = None;
+    for (i, (from, to)) in fx.rewinds.iter_mut().enumerate() {
+        ui.horizontal_wrapped(|ui| {
+            time_label(ui, theme, format!("{} {}", t("Rewind at"), secs(*to)));
+            let mut back = ((*to - *from) * 2.0).round() / 2.0;
+            segmented(ui, theme, &format!("fx_rewind{}", i), &mut back, &[(1.0, "1 s"), (2.0, "2 s"), (3.0, "3 s")], 44.0);
+            *from = (*to - back).max(start);
+            if m3_small_button(ui, theme, "×").clicked() {
+                remove_rewind = Some(i);
+            }
+        });
+    }
+    if let Some(i) = remove_rewind {
+        fx.rewinds.remove(i);
+    }
 }
 
 fn fades_group(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) {
@@ -532,6 +593,51 @@ fn fades_group(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) {
         ui.end_row();
     });
     hint(ui, theme, t("The picture fades from or to black and the sound with it."));
+    card_rows(ui, theme, fx);
+}
+
+/// Your card (name and/or logo) for 2 seconds before or after the clip. The card is the
+/// same for every clip, so it is kept apart from the clip's edits.
+fn card_rows(ui: &mut egui::Ui, theme: &MonetTheme, fx: &mut crate::effects::Effects) {
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        crate::gui::components::motion::m3_switch(ui, theme, &mut fx.intro);
+        ui.label(egui::RichText::new(t("My card at the start")).size(12.5).color(theme.on_surface));
+        ui.add_space(8.0);
+        crate::gui::components::motion::m3_switch(ui, theme, &mut fx.outro);
+        ui.label(egui::RichText::new(t("at the end")).size(12.5).color(theme.on_surface));
+    });
+    if !(fx.intro || fx.outro) {
+        return;
+    }
+    let id = egui::Id::new("my_card");
+    let mut card: crate::card::Card = ui.data(|d| d.get_temp(id)).unwrap_or_else(crate::card::Card::load);
+    let before = card.clone();
+    if let Some(logo) = crate::gui::file_pick::take("trimmer_card_logo") {
+        card.logo = Some(logo);
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.add(egui::TextEdit::singleline(&mut card.text).hint_text(t("Your name or channel")).desired_width(170.0));
+        let logo_label = if card.logo.is_some() { t("Change logo") } else { t("Add logo") };
+        if m3_small_button(ui, theme, logo_label).clicked() {
+            let exts = ["png", "PNG", "jpg", "JPG", "jpeg", "JPEG", "webp", "WEBP"];
+            crate::gui::file_pick::open(ui.ctx(), "trimmer_card_logo", move || {
+                rfd::FileDialog::new().set_title(t("Choose a logo")).add_filter(t("Images"), &exts).pick_file()
+            });
+        }
+        if card.logo.is_some() && m3_small_button(ui, theme, t("No logo")).clicked() {
+            card.logo = None;
+        }
+    });
+    if card.text.trim().is_empty() && card.logo.is_none() {
+        hint(ui, theme, t("Write a name or add a logo; an empty card is left out."));
+    } else {
+        hint(ui, theme, t("2 seconds, the same card for every clip."));
+    }
+    if card != before {
+        card.save();
+    }
+    ui.data_mut(|d| d.insert_temp(id, card));
 }
 
 /// Less used: motion blur and color.
@@ -685,6 +791,10 @@ pub fn mixer(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) {
     ui.add_space(6.0);
     m3_switch_labeled(ui, theme, &mut audio.normalize, t("Even out loudness"))
         .on_hover_text(t("Normalizes the volume so every clip is about as loud (EBU R128)."));
+    if audio.tracks.iter().any(|t| t.name == "mic") {
+        m3_switch_labeled(ui, theme, &mut audio.denoise, t("Clean up mic noise"))
+            .on_hover_text(t("Takes hum, fan and keyboard noise out of the microphone in the saved clip."));
+    }
 }
 
 /// An upright volume fader, 0 to 300 %, with a mark at 100 %. Double-click resets it.
@@ -814,6 +924,10 @@ fn audio_row(ui: &mut egui::Ui, theme: &MonetTheme, audio: &mut AudioMix, tracks
         ui.add_space(2.0);
         m3_switch_labeled(ui, theme, &mut audio.normalize, t("Even out loudness"))
             .on_hover_text(t("Normalizes the volume so every clip is about as loud (EBU R128)."));
+        if tracks > 1 {
+            m3_switch_labeled(ui, theme, &mut audio.denoise, t("Clean up mic noise"))
+                .on_hover_text(t("Takes hum, fan and keyboard noise out of the microphone in the saved clip."));
+        }
     });
 }
 
@@ -1440,7 +1554,7 @@ fn render_collapsible_sections(ui: &mut egui::Ui, theme: &MonetTheme, state: &mu
                     ));
                 }
                 state.export.last_preset = state.export.preset;
-            } else if state.export.preset == ExportPreset::Vertical && state.export.crop.is_none() {
+            } else if state.export.preset == ExportPreset::Vertical && state.export.crop.is_none() && !state.export.effects.vertical_fill {
                 state.export.crop_aspect = CropAspect::Vertical9x16;
                 state.export.crop = Some(CropRect::default_for_aspect(
                     state.orig_width,
@@ -1451,6 +1565,22 @@ fn render_collapsible_sections(ui: &mut egui::Ui, theme: &MonetTheme, state: &mu
 
             ui.add_space(4.0);
             ui.label(RichText::new(t(state.export.preset.description())).size(12.0).color(theme.on_surface_variant));
+
+            if state.export.preset == ExportPreset::Vertical {
+                ui.add_space(4.0);
+                let mut fill = state.export.effects.vertical_fill;
+                segmented(ui, theme, "vertical_fill", &mut fill, &[(false, t("Crop to fit")), (true, t("Blurred background"))], 130.0);
+                if fill != state.export.effects.vertical_fill {
+                    state.export.effects.vertical_fill = fill;
+                    // The whole picture is kept, so the crop frame goes away (and comes back).
+                    if fill {
+                        state.export.crop = None;
+                    }
+                }
+                if fill {
+                    hint(ui, theme, t("The whole picture in the middle, a blurred copy above and below."));
+                }
+            }
 
             if let ExportPreset::Size(_) = state.export.preset {
                 ui.add_space(6.0);

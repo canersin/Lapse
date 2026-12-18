@@ -184,6 +184,8 @@ pub struct Config {
     pub wobbly_motion: bool,
     /// Where the menu sits in the new interface.
     pub sidebar_side: SidebarSide,
+    /// A clip still playing when you leave the editor keeps playing small.
+    pub mini_player: MiniPlayer,
 }
 
 /// The edge of the window the menu sits on (new interface).
@@ -195,6 +197,19 @@ pub enum SidebarSide {
     Right,
     Top,
     Bottom,
+}
+
+/// Where a clip keeps playing after you leave the editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MiniPlayer {
+    /// It stops, as before.
+    Off,
+    /// In a small box in the corner of Lapse.
+    #[default]
+    Corner,
+    /// In its own small window.
+    Window,
 }
 
 /// A mouse button (Linux input code, e.g. 275 = side "back" button) plus held modifier
@@ -535,6 +550,7 @@ impl Default for Config {
             beta_ui: false,
             wobbly_motion: true,
             sidebar_side: SidebarSide::Left,
+            mini_player: MiniPlayer::default(),
         }
     }
 }

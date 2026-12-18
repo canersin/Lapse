@@ -240,6 +240,8 @@ pub struct AudioMix {
     pub normalize: bool,
     /// Per-track mix settings when multiple audio tracks are present.
     pub tracks: Vec<TrackSetting>,
+    /// Takes hum, fan and keyboard noise out of the microphone.
+    pub denoise: bool,
 }
 
 impl Default for AudioMix {
@@ -250,6 +252,7 @@ impl Default for AudioMix {
             mic_volume: 1.0,
             normalize: false,
             tracks: Vec::new(),
+            denoise: false,
         }
     }
 }
@@ -262,6 +265,7 @@ impl AudioMix {
             mic_volume: 1.0,
             normalize: false,
             tracks: Vec::new(),
+            denoise: false,
         }
     }
 
@@ -971,6 +975,31 @@ enum AudioOut {
     Filter(String),
 }
 
+/// 1080x1920 for TikTok & Shorts: scaled from the cropped picture, or with `fill` the
+/// whole picture in the middle over a blurred, enlarged copy of itself.
+fn vertical_scale(fill: bool) -> String {
+    if fill {
+        "split[vfa][vfb];[vfa]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=24:2,eq=brightness=-0.08[vbg];[vfb]scale=1080:1920:force_original_aspect_ratio=decrease:flags=lanczos[vfg];[vbg][vfg]overlay=(W-w)/2:(H-h)/2".into()
+    } else {
+        "scale=1080:1920:flags=lanczos".into()
+    }
+}
+
+/// The microphone's filters: noise removal, then its volume (limited when raised).
+fn mic_filters(volume: f32, denoise: bool) -> Option<String> {
+    let mut f = Vec::new();
+    if denoise {
+        f.push("afftdn=nf=-25:tn=1".to_string());
+    }
+    if (volume - 1.0).abs() >= 0.01 {
+        f.push(format!("volume={:.2}", volume));
+        if volume > 1.0 {
+            f.push("alimiter=limit=0.95".to_string());
+        }
+    }
+    (!f.is_empty()).then(|| f.join(","))
+}
+
 /// `single_track`: the target can only hold one audio track (Discord, MP3), so the
 /// game and microphone tracks are mixed together.
 fn plan_audio(mix: &AudioMix, tracks: usize, single_track: bool) -> AudioOut {
@@ -992,7 +1021,7 @@ fn plan_audio(mix: &AudioMix, tracks: usize, single_track: bool) -> AudioOut {
         }
 
         let all_active = active_tracks.len() == tracks;
-        let all_untouched = active_tracks.iter().all(|(_, t)| (t.volume - 1.0).abs() < 0.01);
+        let all_untouched = active_tracks.iter().all(|(_, t)| (t.volume - 1.0).abs() < 0.01 && !(mix.denoise && t.name == "mic"));
 
         if all_active && all_untouched && !mix.normalize && (!single_track || tracks == 1) {
             return AudioOut::AllTracks;
@@ -1007,17 +1036,13 @@ fn plan_audio(mix: &AudioMix, tracks: usize, single_track: bool) -> AudioOut {
 
         for (idx, track) in &active_tracks {
             let in_tag = format!("[0:a:{}]", idx);
-            if (track.volume - 1.0).abs() >= 0.01 {
+            if let Some(f) = mic_filters(track.volume, mix.denoise && track.name == "mic") {
                 let out_tag = if *idx == 1 && tracks == 2 && track.name == "mic" {
                     "[mic]".to_string()
                 } else {
                     format!("[a_{}]", idx)
                 };
-                if track.volume > 1.0 {
-                    parts.push(format!("{}volume={:.2},alimiter=limit=0.95{}", in_tag, track.volume, out_tag));
-                } else {
-                    parts.push(format!("{}volume={:.2}{}", in_tag, track.volume, out_tag));
-                }
+                parts.push(format!("{}{}{}", in_tag, f, out_tag));
                 inputs.push(out_tag);
             } else {
                 inputs.push(in_tag);
@@ -1042,7 +1067,7 @@ fn plan_audio(mix: &AudioMix, tracks: usize, single_track: bool) -> AudioOut {
     if !game && !mic {
         return AudioOut::None;
     }
-    let untouched = (mic || !mic_track) && (mix.mic_volume - 1.0).abs() < 0.01 && !mix.normalize;
+    let untouched = (mic || !mic_track) && (mix.mic_volume - 1.0).abs() < 0.01 && !mix.normalize && !(mic && mix.denoise);
     if game && untouched && (!single_track || tracks == 1) {
         return AudioOut::AllTracks;
     }
@@ -1056,12 +1081,8 @@ fn plan_audio(mix: &AudioMix, tracks: usize, single_track: bool) -> AudioOut {
         inputs.push("[0:a:0]".to_string());
     }
     if mic {
-        if (mix.mic_volume - 1.0).abs() >= 0.01 {
-            if mix.mic_volume > 1.0 {
-                parts.push(format!("[0:a:1]volume={:.2},alimiter=limit=0.95[mic]", mix.mic_volume));
-            } else {
-                parts.push(format!("[0:a:1]volume={:.2}[mic]", mix.mic_volume));
-            }
+        if let Some(f) = mic_filters(mix.mic_volume, mix.denoise) {
+            parts.push(format!("[0:a:1]{}[mic]", f));
             inputs.push("[mic]".into());
         } else {
             inputs.push("[0:a:1]".into());
@@ -1349,17 +1370,13 @@ fn plan_overlay_audio(
                     inputs.push(out_tag);
                     continue;
                 }
-                if (track.volume - 1.0).abs() >= 0.01 {
+                if let Some(f) = mic_filters(track.volume, mix.denoise && track.name == "mic") {
                     let out_tag = if *idx == 1 && audio_tracks == 2 && track.name == "mic" {
                         "[mic]".to_string()
                     } else {
                         format!("[abase_{}]", idx)
                     };
-                    if track.volume > 1.0 {
-                        parts.push(format!("{}volume={:.2},alimiter=limit=0.95{}", in_tag, track.volume, out_tag));
-                    } else {
-                        parts.push(format!("{}volume={:.2}{}", in_tag, track.volume, out_tag));
-                    }
+                    parts.push(format!("{}{}{}", in_tag, f, out_tag));
                     inputs.push(out_tag);
                 } else {
                     inputs.push(in_tag);
@@ -1391,12 +1408,8 @@ fn plan_overlay_audio(
             };
             if game && mic {
                 let mut inputs = vec![game_tag.clone()];
-                if (mix.mic_volume - 1.0).abs() >= 0.01 {
-                    if mix.mic_volume > 1.0 {
-                        parts.push(format!("[0:a:1]volume={:.2},alimiter=limit=0.95[mic]", mix.mic_volume));
-                    } else {
-                        parts.push(format!("[0:a:1]volume={:.2}[mic]", mix.mic_volume));
-                    }
+                if let Some(f) = mic_filters(mix.mic_volume, mix.denoise) {
+                    parts.push(format!("[0:a:1]{}[mic]", f));
                     inputs.push("[mic]".to_string());
                 } else {
                     inputs.push("[0:a:1]".to_string());
@@ -1405,12 +1418,8 @@ fn plan_overlay_audio(
             } else if game {
                 parts.push(format!("{}anull[abase]", game_tag));
             } else if mic {
-                if (mix.mic_volume - 1.0).abs() >= 0.01 {
-                    if mix.mic_volume > 1.0 {
-                        parts.push(format!("[0:a:1]volume={:.2},alimiter=limit=0.95[abase]", mix.mic_volume));
-                    } else {
-                        parts.push(format!("[0:a:1]volume={:.2}[abase]", mix.mic_volume));
-                    }
+                if let Some(f) = mic_filters(mix.mic_volume, mix.denoise) {
+                    parts.push(format!("[0:a:1]{}[abase]", f));
                 } else {
                     parts.push("[0:a:1]anull[abase]".to_string());
                 }
@@ -1486,8 +1495,10 @@ pub fn build_args_with_overlays(
         .to_vec();
 
     let (vw, vh) = probe_video_dimensions(&req.input);
-    let effective_crop = req.crop.or_else(|| {
-        if req.preset == ExportPreset::Vertical {
+    // TikTok & Shorts with a blurred fill keeps the whole picture, so nothing is cropped.
+    let fill = req.preset == ExportPreset::Vertical && req.effects.vertical_fill;
+    let effective_crop = if fill { None } else { req.crop }.or_else(|| {
+        if req.preset == ExportPreset::Vertical && !fill {
             Some(CropRect::default_for_aspect(vw as usize, vh as usize, CropAspect::Vertical9x16))
         } else {
             None
@@ -1658,7 +1669,7 @@ pub fn build_args_with_overlays(
         let mut enc_filters: Vec<String> = Vec::new();
         match req.preset {
             ExportPreset::Vertical => {
-                graph_parts.push(format!("{}scale=1080:1920:flags=lanczos[vfinal]", cur_v));
+                graph_parts.push(format!("{}{}[vfinal]", cur_v, vertical_scale(fill)));
                 cur_v = "[vfinal]".to_string();
                 enc_filters.push("scale=1080:1920:flags=lanczos".into());
                 video_encode_args_for(encoder, &mut args, &mut enc_filters, Some(20), None);
@@ -1755,7 +1766,7 @@ pub fn build_args_with_overlays(
                 push_audio(&mut args, &audio, &["-c:a", "aac", "-b:a", size_audio_bitrate(req.preset).unwrap_or("192k")]);
             }
             ExportPreset::Vertical => {
-                filters.push("scale=1080:1920:flags=lanczos".into());
+                filters.push(vertical_scale(fill));
                 video_encode_args_for(encoder, &mut args, &mut filters, Some(20), None);
                 args.extend(["-map", "0:v:0"].map(String::from));
                 push_audio(&mut args, &audio, &["-c:a", "aac", "-b:a", "192k"]);
@@ -1842,7 +1853,8 @@ fn start_size(req: ExportRequest, target: SizeTarget) -> ExportJob {
     })
 }
 
-pub fn start(req: ExportRequest) -> ExportJob {
+pub fn start(mut req: ExportRequest) -> ExportJob {
+    add_cards(&mut req);
     if crate::effects::changes(req.start, req.end, &req.effects) && !matches!(req.preset, ExportPreset::Audio(_)) {
         return start_with_effects(req);
     }
@@ -1859,6 +1871,79 @@ pub fn start(req: ExportRequest) -> ExportJob {
         let scales: &[f64] = if limit.is_some() { &[1.0, 0.85, 0.7] } else { &[1.0] };
         scales.iter().map(|scale| build_args(&req, tracks, *scale, tmp)).collect()
     }, move |bytes| limit.map_or(true, |l| bytes <= l))
+}
+
+/// Puts the card video in front of and/or after the selection, as videos put in.
+fn add_cards(req: &mut ExportRequest) {
+    let fx = &mut req.effects;
+    if !(fx.intro || fx.outro) || matches!(req.preset, ExportPreset::Audio(_) | ExportPreset::Gif) {
+        return;
+    }
+    let (intro, outro) = (fx.intro, fx.outro);
+    fx.intro = false;
+    fx.outro = false;
+    let Some(video) = card_video(&crate::card::Card::load()) else { return };
+    let len = crate::card::CARD_SECONDS;
+    if intro {
+        fx.inserts.push(crate::effects::Insert::new(req.start, video.clone(), 0.0, len, true));
+    }
+    if outro {
+        fx.inserts.push(crate::effects::Insert::new(req.end, video, 0.0, len, true));
+    }
+}
+
+/// The card as a short video (dark background, logo, name, fading in and out), made
+/// once per card and kept in the temp folder. None when the card is empty.
+pub fn card_video(card: &crate::card::Card) -> Option<PathBuf> {
+    let text = card.text.trim();
+    let logo = card.logo.as_ref().filter(|p| p.is_file());
+    if text.is_empty() && logo.is_none() {
+        return None;
+    }
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (text, logo, 2u8).hash(&mut h);
+    let out = std::env::temp_dir().join(format!("lapse-card-{:016x}.mp4", h.finish()));
+    if out.is_file() {
+        return Some(out);
+    }
+    let len = crate::card::CARD_SECONDS;
+    let font = escape_drawtext_font_path(&overlay_font_path());
+    let mut cmd = crate::utils::ffmpeg_cmd();
+    cmd.args(["-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i"])
+        .arg(format!("color=c=0x111116:s=1920x1080:r=30:d={}", len));
+    cmd.args(["-f", "lavfi", "-t", &len.to_string(), "-i", "anullsrc=r=48000:cl=stereo"]);
+    let mut graph = String::from("[0:v]null[b0]");
+    let text_y = if let Some(logo) = logo {
+        cmd.args(["-loop", "1", "-t", &len.to_string(), "-i"]).arg(logo);
+        let y = if text.is_empty() { "(H-h)/2" } else { "(H-h)/2-110" };
+        graph.push_str(&format!(";[2:v]scale=-1:420:force_original_aspect_ratio=decrease,scale='min(iw,1400)':-1,format=rgba[lg];[b0][lg]overlay=(W-w)/2:{}[b1]", y));
+        "h*0.74"
+    } else {
+        graph.push_str(";[b0]null[b1]");
+        "(h-text_h)/2"
+    };
+    if text.is_empty() {
+        graph.push_str(";[b1]null[b2]");
+    } else {
+        graph.push_str(&format!(
+            ";[b1]drawtext=fontfile='{}':text='{}':fontsize=110:fontcolor=white:x=(w-text_w)/2:y={}[b2]",
+            font,
+            escape_drawtext_text(text),
+            text_y
+        ));
+    }
+    graph.push_str(&format!(";[b2]fade=t=in:st=0:d=0.4,fade=t=out:st={:.2}:d=0.4,format=yuv420p[v]", len - 0.4));
+    cmd.args(["-filter_complex", &graph, "-map", "[v]", "-map", "1:a", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-c:a", "aac", "-t", &len.to_string()])
+        .arg(&out)
+        .stdin(std::process::Stdio::null());
+    let ok = cmd.status().is_ok_and(|s| s.success());
+    if ok {
+        Some(out)
+    } else {
+        let _ = std::fs::remove_file(&out);
+        None
+    }
 }
 
 /// An export with effects: a first pass cuts, speeds up and blurs the selection into a
@@ -2305,7 +2390,7 @@ mod tests {
 
     #[test]
     fn audio_mix_choices() {
-        let mix = |game, mic, vol, normalize| AudioMix { game, mic, mic_volume: vol, normalize, tracks: Vec::new() };
+        let mix = |game, mic, vol, normalize| AudioMix { game, mic, mic_volume: vol, normalize, tracks: Vec::new(), denoise: false };
         assert_eq!(plan_audio(&mix(true, true, 1.0, false), 2, false), AudioOut::AllTracks);
         assert_eq!(plan_audio(&mix(true, false, 1.0, false), 2, false), AudioOut::GameTrack);
         assert_eq!(plan_audio(&mix(false, false, 1.0, false), 2, false), AudioOut::None);
@@ -2378,6 +2463,22 @@ mod tests {
     }
 
     #[test]
+    fn mic_cleanup_and_blurred_vertical_fill() {
+        let mut r = req(ExportPreset::Precise);
+        r.audio.denoise = true;
+        let joined = build_args_for(H264Encoder::X264, &r, 2, 1.0, Path::new("/v/out.mp4")).join(" ");
+        assert!(joined.contains("[0:a:1]afftdn=nf=-25:tn=1[mic]"), "{}", joined);
+        // A clip without a microphone track is left alone.
+        let joined = build_args_for(H264Encoder::X264, &r, 1, 1.0, Path::new("/v/out.mp4")).join(" ");
+        assert!(!joined.contains("afftdn"), "{}", joined);
+        let mut v = req(ExportPreset::Vertical);
+        v.effects.vertical_fill = true;
+        v.crop = Some(CropRect { x: 0.1, y: 0.0, w: 0.3, h: 1.0 });
+        let joined = build_args_for(H264Encoder::X264, &v, 1, 1.0, Path::new("/v/out.mp4")).join(" ");
+        assert!(joined.contains("boxblur") && !joined.contains("crop=1080:1920,boxblur") == false && !joined.contains("crop=0"), "{}", joined);
+    }
+
+    #[test]
     fn test_export_args_at_250_percent_mic() {
         let mut r = req(ExportPreset::Precise);
         r.audio = AudioMix {
@@ -2386,6 +2487,7 @@ mod tests {
             mic_volume: 2.5,
             normalize: false,
             tracks: Vec::new(),
+            denoise: false,
         };
         let args = build_args_for(H264Encoder::X264, &r, 2, 1.0, Path::new("/v/out.mp4"));
         let joined = args.join(" ");
@@ -2643,6 +2745,50 @@ mod tests {
         assert!((crate::clip_index::probe_duration(&ducked) - 11.0).abs() < 0.3);
         if let Ok(keep_dir) = std::env::var("LAPSE_KEEP_FX") {
             let _ = std::fs::copy(&ducked, std::path::Path::new(&keep_dir).join("fx-duck.mp4"));
+        }
+
+        // Still frame, rewind, eased slow motion; blurred vertical fill; mic cleanup; card.
+        let run = |req: ExportRequest| {
+            let out = req.output.clone();
+            let job = start(req);
+            let state = loop {
+                let s = job.state();
+                if !matches!(s, ExportState::Running { .. }) {
+                    break s;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            };
+            assert!(matches!(state, ExportState::Done { .. }), "{}: {:?}", out.display(), state);
+            if let Ok(keep_dir) = std::env::var("LAPSE_KEEP_FX") {
+                let _ = std::fs::copy(&out, std::path::Path::new(&keep_dir).join(out.file_name().unwrap()));
+            }
+            crate::clip_index::probe_duration(&out)
+        };
+        let base = |name: &str, fx: crate::effects::Effects, preset: ExportPreset| ExportRequest { effects: fx, input: input.clone(), start: 2.0, end: 14.0, preset, audio: AudioMix::default(), output: dir.join(name), crop: None, overlays: Vec::new() };
+        let moves = crate::effects::Effects {
+            freezes: vec![(4.0, 1.0)],
+            rewinds: vec![(8.0, 10.0)],
+            slow: vec![crate::effects::SlowPart { from: 10.0, to: 12.0, factor: 0.5 }],
+            ease_slow: true,
+            ..Default::default()
+        };
+        let want = crate::effects::output_duration(2.0, 14.0, &moves);
+        let d = run(base("fx-moves.mp4", moves, ExportPreset::Precise));
+        assert!((d - want).abs() < 0.3, "moves {} vs {}", d, want);
+        let tall = dir.join("fx-tall.mp4");
+        let d = run(base("fx-tall.mp4", crate::effects::Effects { vertical_fill: true, ..Default::default() }, ExportPreset::Vertical));
+        assert!((d - 12.0).abs() < 0.3, "tall {}", d);
+        assert_eq!(probe_video_dimensions(&tall), (1080, 1920));
+        let mut clean = base("fx-clean.mp4", Default::default(), ExportPreset::Precise);
+        clean.audio.denoise = true;
+        assert!((run(clean) - 12.0).abs() < 0.3);
+        let card = card_video(&crate::card::Card { text: "Lapse test".into(), logo: None }).expect("card");
+        assert!((crate::clip_index::probe_duration(&card) - 2.0).abs() < 0.2);
+        let with_card = crate::effects::Effects { inserts: vec![crate::effects::Insert::new(2.0, card.clone(), 0.0, 2.0, true)], ..Default::default() };
+        let d = run(base("fx-card.mp4", with_card, ExportPreset::Web));
+        assert!((d - 14.0).abs() < 0.3, "card {}", d);
+        if let Ok(keep_dir) = std::env::var("LAPSE_KEEP_FX") {
+            let _ = std::fs::copy(&card, std::path::Path::new(&keep_dir).join("card.mp4"));
         }
 
         // A blurred area on top of the effects.
@@ -3016,6 +3162,7 @@ mod tests {
             mic_volume: 1.0,
             normalize: false,
             tracks: Vec::new(),
+            denoise: false,
         };
         r.overlays = vec![
             Overlay {
