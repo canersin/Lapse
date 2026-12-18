@@ -78,7 +78,12 @@ impl PanelPage<Panel> for Page<'_> {
     }
 
     fn scrolls(&self, panel: Panel) -> bool {
-        panel != Panel::Preview
+        // Export scrolls its sections itself, under a Save clip row that stays put.
+        !matches!(panel, Panel::Preview | Panel::Export)
+    }
+
+    fn wanted_height(&self, ctx: &egui::Context, panel: Panel) -> Option<f32> {
+        (panel == Panel::Export).then(|| export_panel::wanted_height(ctx)).flatten()
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, panel: Panel) {

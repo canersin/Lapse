@@ -102,7 +102,7 @@ pub fn render_player(player_state: &mut Option<PlayerState>, theme: &MonetTheme,
     }
 
     // One undo step per finished edit.
-    let busy = ui.input(|i| i.pointer.any_down()) || ui.ctx().wants_keyboard_input();
+    let busy = ui.input(|i| i.pointer.any_down()) || typing(ui.ctx());
     let snap = history::Snap::of(state);
     state.history.track(snap, busy);
     if !busy {
@@ -124,9 +124,15 @@ pub fn render_player(player_state: &mut Option<PlayerState>, theme: &MonetTheme,
 
 /// YouTube-style keys: Space/K play, J/L 10 s, arrows 5 s (Shift: 1 s) and volume, F fullscreen,
 /// M mute, 0-9 jump to 0-90 %, Home/End, , . frame step, I/O selection.
+/// True while a text field has the keyboard. (egui's own `wants_keyboard_input` is also
+/// true for a button that was just clicked, which turned every shortcut off.)
+pub(super) fn typing(ctx: &egui::Context) -> bool {
+    ctx.memory(|m| m.focus()).is_some_and(|id| egui::text_edit::TextEditState::load(ctx, id).is_some())
+}
+
 pub(super) fn handle_keys(ui: &egui::Ui, state: &mut PlayerState, seek: &mut Option<Duration>) {
     // Don't steal keys while the user types a file name or edits text overlay.
-    if ui.ctx().wants_keyboard_input() || overlays::is_editing_text_overlay(ui.ctx()) {
+    if typing(ui.ctx()) || overlays::is_editing_text_overlay(ui.ctx()) {
         return;
     }
     let pressed = |k: Key| ui.input(|i| i.key_pressed(k));
@@ -146,17 +152,17 @@ pub(super) fn handle_keys(ui: &egui::Ui, state: &mut PlayerState, seek: &mut Opt
     let frame = state.frame_duration();
     let back = |s: &PlayerState, secs: u64| s.current_time.saturating_sub(Duration::from_secs(secs));
     let fwd = |s: &PlayerState, secs: u64| (s.current_time + Duration::from_secs(secs)).min(s.duration);
-    if pressed(Key::Space) || pressed(Key::K) {
-        state.toggle_play();
-    }
-    // The arrows always seek: a clicked button or slider keeps keyboard focus in egui,
-    // and the arrows would otherwise move that focus or change the volume instead.
-    if [Key::ArrowLeft, Key::ArrowRight, Key::ArrowUp, Key::ArrowDown].into_iter().any(pressed) {
+    // The player's keys always win: a clicked button or slider keeps keyboard focus in
+    // egui, and Space would press that button again and the arrows move the focus.
+    if [Key::Space, Key::ArrowLeft, Key::ArrowRight, Key::ArrowUp, Key::ArrowDown].into_iter().any(pressed) {
         ui.memory_mut(|m| {
             if let Some(id) = m.focus() {
                 m.surrender_focus(id);
             }
         });
+    }
+    if pressed(Key::Space) || pressed(Key::K) {
+        state.toggle_play();
     }
     // Shift: a short step.
     let step = if shift { 1 } else { 5 };
@@ -752,7 +758,7 @@ pub(super) fn draw_seek_flash(ui: &egui::Ui, video: Rect) {
 /// with Ctrl+V (Wayland, where dropping isn't passed on): a video is put in at the
 /// playhead, a picture goes on top of the clip, a sound plays under it.
 fn take_files(ui: &egui::Ui, state: &mut PlayerState) {
-    let typing = ui.ctx().wants_keyboard_input();
+    let typing = typing(ui.ctx());
     let mut paths: Vec<std::path::PathBuf> = ui.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
     if !typing {
         let pasted: Vec<String> = ui.input(|i| i.events.iter().filter_map(|e| if let egui::Event::Paste(t) = e { Some(t.clone()) } else { None }).collect());
@@ -916,4 +922,37 @@ fn set_cover(ctx: &egui::Context, state: &mut PlayerState, save_path: &std::path
         ctx.forget_image(&format!("file://{}", thumb.display()));
         ctx.request_repaint();
     });
+}
+
+#[cfg(test)]
+mod typing_tests {
+    use eframe::egui;
+
+    #[test]
+    fn a_focused_button_is_not_typing_but_a_text_field_is() {
+        let ctx = egui::Context::default();
+        let mut text = String::new();
+        let ids = std::cell::Cell::new((egui::Id::NULL, egui::Id::NULL));
+        let frame = |focus: Option<bool>, text: &mut String| {
+            let _ = ctx.run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let b = ui.button("Pause").id;
+                    let f = ui.text_edit_singleline(text).id;
+                    ids.set((b, f));
+                    if let Some(on_field) = focus {
+                        ui.memory_mut(|m| m.request_focus(if on_field { f } else { b }));
+                    }
+                });
+            });
+        };
+        frame(None, &mut text);
+        frame(Some(false), &mut text);
+        frame(None, &mut text);
+        assert!(ctx.wants_keyboard_input(), "egui counts the button");
+        assert!(!super::typing(&ctx));
+        frame(Some(true), &mut text);
+        frame(None, &mut text);
+        assert!(super::typing(&ctx));
+        let _ = ids.get();
+    }
 }

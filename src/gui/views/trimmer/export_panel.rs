@@ -1004,14 +1004,33 @@ pub fn render_export_panel(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut Pl
     // Handle completed export and background share tasks
     handle_export_events(ui, state);
 
-    // One compact action row: Save clip button, Share dropdown, inline progress and results
+    // One compact action row: Save clip button, Share dropdown, inline progress and
+    // results. It stays in view; only the sections below it scroll.
+    let top = ui.cursor().top();
     action_row(ui, theme, state, &mut open_result);
     ui.add_space(8.0);
+    let header = ui.cursor().top() - top;
 
-    // Collapsible sections: Format, Crop, Text & media, Audio
-    render_collapsible_sections(ui, theme, state);
+    // Collapsible sections: Format, Crop, Text & media, Effects
+    let out = egui::ScrollArea::vertical()
+        .id_source("export_sections")
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            render_collapsible_sections(ui, theme, state);
+        });
+    ui.ctx().data_mut(|d| d.insert_temp(wanted_id(), header + out.content_size.y));
 
     open_result
+}
+
+fn wanted_id() -> egui::Id {
+    egui::Id::new("export_panel_wanted_height")
+}
+
+/// The height the whole Export panel would like (Save clip row and every open section).
+pub fn wanted_height(ctx: &egui::Context) -> Option<f32> {
+    ctx.data(|d| d.get_temp(wanted_id()))
 }
 
 fn handle_export_events(ui: &mut egui::Ui, state: &mut PlayerState) {
@@ -1552,6 +1571,14 @@ fn render_collapsible_sections(ui: &mut egui::Ui, theme: &MonetTheme, state: &mu
                         state.orig_height,
                         CropAspect::Vertical9x16,
                     ));
+                } else if state.export.last_preset == ExportPreset::Vertical {
+                    // Leaving TikTok & Shorts takes its 9:16 frame and blurred fill with
+                    // it, so the clip is back to its own shape.
+                    if state.export.crop_aspect == CropAspect::Vertical9x16 {
+                        state.export.crop = None;
+                        state.export.crop_aspect = CropAspect::Free;
+                    }
+                    state.export.effects.vertical_fill = false;
                 }
                 state.export.last_preset = state.export.preset;
             } else if state.export.preset == ExportPreset::Vertical && state.export.crop.is_none() && !state.export.effects.vertical_fill {

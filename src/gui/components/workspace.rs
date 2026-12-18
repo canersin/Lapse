@@ -36,6 +36,11 @@ pub trait PanelPage<P: PanelKind> {
     fn scrolls(&self, _panel: P) -> bool {
         true
     }
+    /// For a panel that scrolls part of itself (and so doesn't use the panel's own
+    /// scrolling): the height its whole content would like, read after it was drawn.
+    fn wanted_height(&self, _ctx: &egui::Context, _panel: P) -> Option<f32> {
+        None
+    }
 }
 
 /// The layout as saved: egui_dock's own state holds screen rectangles, some of them
@@ -165,8 +170,6 @@ struct Viewer<'a, P: PanelKind, V: PanelPage<P>> {
     page: &'a mut V,
     /// Content height of each content-sized panel drawn this frame.
     heights: Vec<(P, f32)>,
-    /// Where those panels are on screen.
-    rects: Vec<egui::Rect>,
 }
 
 impl<P: PanelKind, V: PanelPage<P>> TabViewer for Viewer<'_, P, V> {
@@ -203,8 +206,11 @@ impl<P: PanelKind, V: PanelPage<P>> TabViewer for Viewer<'_, P, V> {
             self.page.ui(ui, *tab)
         });
         if !self.page.flexible(*tab) {
-            self.heights.push((*tab, resp.response.rect.height()));
-            self.rects.push(ui.clip_rect());
+            let h = match self.page.wanted_height(ui.ctx(), *tab) {
+                Some(h) => h + 2.0 * PANEL_MARGIN,
+                None => resp.response.rect.height(),
+            };
+            self.heights.push((*tab, h));
         }
     }
 }
@@ -297,7 +303,10 @@ fn fit_heights<P: PanelKind>(tree: &mut Tree<P>, heights: &[(P, f32)], step: f32
             // Both fit: the top one gets just its content and the bottom one the rest,
             // so the panels stay packed at the top.
             (Some(a), Some(b)) if a + b + GAP <= total => (a + GAP / 2.0) / total,
-            (Some(a), Some(b)) => a / (a + b),
+            // Too little room: the top one still gets what it needs, as long as the bottom
+            // one keeps some of its own (it scrolls), so opening a section up there never
+            // squeezes the section away from under the pointer.
+            (Some(a), Some(b)) => (a + GAP / 2.0).min(total - b.min(total * 0.3)) / total,
             (None, None) => 0.5,
         }
         .clamp(0.08, 0.92);
@@ -393,7 +402,10 @@ pub fn show<P: PanelKind, V: PanelPage<P>>(ui: &mut egui::Ui, theme: &MonetTheme
         });
     } else {
         let flexible: Vec<P> = P::ALL.iter().copied().filter(|p| page.flexible(*p)).collect();
-        let mut viewer = Viewer { page, heights: Vec::new(), rects: Vec::new() };
+        let mut viewer = Viewer { page, heights: Vec::new() };
+        // Scrollbars float over the panel's edge instead of taking room, so a panel that
+        // starts or stops scrolling doesn't shift everything in it sideways.
+        ui.style_mut().spacing.scroll = egui::style::ScrollStyle::floating();
         DockArea::new(&mut held.dock)
             .id(id.with("dock"))
             .style(style(ui, theme))
@@ -414,14 +426,12 @@ pub fn show<P: PanelKind, V: PanelPage<P>>(ui: &mut egui::Ui, theme: &MonetTheme
         if fit_widths(held.dock.main_surface_mut(), &flexible) {
             ui.ctx().request_repaint();
         }
-        // Sizes hold still while the pointer is over a content-sized panel, so opening a
-        // section there doesn't pull the next button away from under it (the panel
-        // scrolls meanwhile); they glide to fit once the pointer moves on.
-        let pointer = ui.ctx().pointer_hover_pos();
-        let working = pointer.is_some_and(|p| viewer.rects.iter().any(|r| r.contains(p)))
-            || ui.input(|i| i.pointer.any_down());
-        let step = if crate::gui::components::motion::wobbly() { 0.25 } else { 0.4 };
-        if !working && fit_heights(held.dock.main_surface_mut(), &viewer.heights, step) {
+        // Panels follow their content at once: a section that opens makes its panel
+        // grow downwards on the same frame, so nothing above it moves and the panel never
+        // has to scroll or jump. (Holding the sizes while the pointer was over a panel
+        // and gliding later made the content jump twice.) Only a held button waits.
+        let pressed = ui.input(|i| i.pointer.any_down());
+        if !pressed && fit_heights(held.dock.main_surface_mut(), &viewer.heights, 1.0) {
             ui.ctx().request_repaint();
         }
     }
