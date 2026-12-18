@@ -458,9 +458,19 @@ pub fn render_timeline_sized(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut 
     }
 
     // Parts that the export cuts out: darkened and struck through.
+    let filled_at = |a: f64| state.export.effects.inserts.iter().any(|ins| (ins.at - a).abs() < 0.01);
     for &(a, b) in &state.export.effects.cuts {
-        let r = Rect::from_x_y_ranges(x_of(a as f32)..=x_of(b as f32), strip.y_range());
+        let r = Rect::from_x_y_ranges(x_of(a.min(b) as f32)..=x_of(a.max(b) as f32), strip.y_range());
         if r.width() < 1.0 {
+            continue;
+        }
+        // A video takes this part's place: tinted in the video color with its badge.
+        if filled_at(a.min(b)) {
+            painter.rect_filled(r, 0.0, theme.secondary.gamma_multiply(0.55));
+            painter.rect_stroke(r, 0.0, Stroke::new(1.5_f32, theme.secondary));
+            if r.width() > 22.0 {
+                draw_vector_icon(&painter, r.center(), 14.0, IconKind::Video, theme.on_secondary);
+            }
             continue;
         }
         painter.rect_filled(r, 0.0, Color32::from_black_alpha(150));
@@ -488,7 +498,8 @@ pub fn render_timeline_sized(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut 
     // Videos put in: a bar at their place with a film badge.
     for ins in &state.export.effects.inserts {
         let t_at = ins.at as f32;
-        if !shown(t_at) {
+        let in_cut = state.export.effects.cuts.iter().any(|&(a, b)| (ins.at - a.min(b)).abs() < 0.01);
+        if !shown(t_at) || in_cut {
             continue;
         }
         let x = x_of(t_at);

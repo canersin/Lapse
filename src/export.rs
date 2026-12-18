@@ -2539,8 +2539,8 @@ mod tests {
             fade_out: 1.0,
             color: crate::effects::ColorAdjust { brightness: 0.1, contrast: 1.1, saturation: 1.3 },
             inserts: vec![
-                crate::effects::Insert { at: 4.0, path: upright.clone(), from: 0.0, to: 3.0, has_audio: false },
-                crate::effects::Insert { at: 9.0, path: talking.clone(), from: 1.0, to: 3.0, has_audio: true },
+                crate::effects::Insert::new(4.0, upright.clone(), 0.0, 3.0, false),
+                crate::effects::Insert::new(9.0, talking.clone(), 1.0, 3.0, true),
             ],
             ..Default::default()
         };
@@ -2560,6 +2560,29 @@ mod tests {
         assert!((d - 15.0).abs() < 0.3, "all effects duration {}", d);
         assert_eq!(probe_video_dimensions(&out), (1280, 720));
         eprintln!("all effects: {:.2}s", d);
+
+        // Two cut parts filled with videos, like an edit: the length stays; one keeps
+        // the clip's sound, the other plays its own.
+        let mut keep = crate::effects::Insert::new(4.0, talking.clone(), 0.0, 3.0, true);
+        keep.clip_sound = true;
+        let own = crate::effects::Insert::new(9.0, talking.clone(), 0.0, 2.0, true);
+        let fx = crate::effects::Effects { cuts: vec![(4.0, 7.0), (9.0, 11.0)], inserts: vec![keep, own], ..Default::default() };
+        assert!((crate::effects::output_duration(2.0, 14.0, &fx) - 12.0).abs() < 1e-6);
+        let filled = dir.join("fx-fill.mp4");
+        let job = start(ExportRequest { effects: fx, input: input.clone(), start: 2.0, end: 14.0, preset: ExportPreset::Precise, audio: AudioMix::default(), output: filled.clone(), crop: None, overlays: Vec::new() });
+        let state = loop {
+            let s = job.state();
+            if !matches!(s, ExportState::Running { .. }) {
+                break s;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        };
+        assert!(matches!(state, ExportState::Done { .. }), "fill: {:?}", state);
+        let d = crate::clip_index::probe_duration(&filled);
+        assert!((d - 12.0).abs() < 0.3, "fill duration {}", d);
+        if let Ok(keep_dir) = std::env::var("LAPSE_KEEP_FX") {
+            let _ = std::fs::copy(&filled, std::path::Path::new(&keep_dir).join("fx-fill.mp4"));
+        }
 
         // A blurred area on top of the effects.
         let blurred = dir.join("fx-blur.mp4");

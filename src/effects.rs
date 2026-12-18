@@ -46,6 +46,17 @@ pub struct Insert {
     pub from: f64,
     pub to: f64,
     pub has_audio: bool,
+    /// While it plays, the sound is the clip's own (from `at` on, like a cutaway in an
+    /// edit) instead of the video's.
+    pub clip_sound: bool,
+    /// Loudness of the video's own sound, 0..=2.
+    pub volume: f32,
+}
+
+impl Insert {
+    pub fn new(at: f64, path: std::path::PathBuf, from: f64, to: f64, has_audio: bool) -> Insert {
+        Insert { at, path, from, to, has_audio, clip_sound: false, volume: 1.0 }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -451,13 +462,21 @@ pub fn effects_pass_args(
                     )
                 }
                 Source::Insert(i) => {
-                    if fx.inserts[i].has_audio && j == 0 {
+                    let ins = &fx.inserts[i];
+                    // Padded to the piece's length, so a short sound can't shift the rest.
+                    let len = p.out_len();
+                    if ins.clip_sound {
+                        // The clip's own sound under the video, from where it was put in.
+                        let from = (ins.at - start).max(0.0);
                         format!(
-                            "[{n}:a:0]atrim=start={a:.3}:end={b:.3},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[{label}]",
+                            "[0:a:{j}]atrim=start={from:.3}:end={to:.3},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,apad=whole_dur={len:.3},atrim=duration={len:.3}[{label}]",
+                            to = from + len,
+                        )
+                    } else if ins.has_audio && j == 0 {
+                        format!(
+                            "[{n}:a:0]atrim=start={a:.3}:end={b:.3},asetpts=PTS-STARTPTS,volume={vol},aresample=48000,aformat=channel_layouts=stereo,apad=whole_dur={len:.3},atrim=duration={len:.3}[{label}]",
                             n = 1 + i,
-                            a = a,
-                            b = b,
-                            label = label,
+                            vol = format_num(ins.volume.clamp(0.0, 2.0) as f64),
                         )
                     } else {
                         let ol = p.out_len();
@@ -666,13 +685,7 @@ mod tests {
     #[test]
     fn test_pieces_with_insert() {
         let mut fx = Effects::default();
-        fx.inserts.push(Insert {
-            at: 5.0,
-            path: std::path::PathBuf::from("insert.mp4"),
-            from: 0.0,
-            to: 3.0,
-            has_audio: false,
-        });
+        fx.inserts.push(Insert::new(5.0, std::path::PathBuf::from("insert.mp4"), 0.0, 3.0, false));
         let ps = pieces(0.0, 10.0, &fx);
         assert_eq!(ps.len(), 3);
 
@@ -696,13 +709,7 @@ mod tests {
     #[test]
     fn test_output_time_with_insert() {
         let mut fx = Effects::default();
-        fx.inserts.push(Insert {
-            at: 5.0,
-            path: std::path::PathBuf::from("insert.mp4"),
-            from: 0.0,
-            to: 3.0,
-            has_audio: false,
-        });
+        fx.inserts.push(Insert::new(5.0, std::path::PathBuf::from("insert.mp4"), 0.0, 3.0, false));
 
         // Pieces: Main(0,5,1.0), Insert(0)(0,3,1.0), Main(5,10,1.0)
         // t=4: piece0 main, 4 > 0 and 4 < 5 => acc += (4-0)/1.0 = 4
@@ -753,13 +760,7 @@ mod tests {
     #[test]
     fn test_effects_pass_args_with_insert() {
         let mut fx = Effects::default();
-        fx.inserts.push(Insert {
-            at: 5.0,
-            path: std::path::PathBuf::from("insert.mp4"),
-            from: 0.0,
-            to: 3.0,
-            has_audio: false,
-        });
+        fx.inserts.push(Insert::new(5.0, std::path::PathBuf::from("insert.mp4"), 0.0, 3.0, false));
 
         let input = Path::new("input.mp4");
         let output = Path::new("output.mkv");
