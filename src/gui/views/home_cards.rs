@@ -44,15 +44,9 @@ impl Card {
         }
     }
 
-    /// Columns (of 12) it starts with, and the fewest it still looks right in.
-    fn spans(self) -> (u32, u32) {
-        match self {
-            Card::Status => (12, 5),
-            Card::Controls => (12, 3),
-            Card::Recent => (8, 4),
-            Card::Summary => (4, 3),
-            Card::Games => (4, 3),
-        }
+    /// Small cards sit beside the clips, or share a row when the clips are hidden.
+    fn small(self) -> bool {
+        matches!(self, Card::Summary | Card::Games)
     }
 
     /// Cards that draw their own tiles and need no frame around them.
@@ -61,18 +55,37 @@ impl Card {
     }
 }
 
+/// A card's place in the order. Widths aren't saved: they follow the window (`spans`).
+/// Files from before keep a `span` field, which is ignored.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 struct Slot {
     card: Card,
-    span: u32,
     hidden: bool,
 }
 
 fn default_slots() -> Vec<Slot> {
-    Card::ALL.iter().map(|&card| Slot { card, span: card.spans().0, hidden: false }).collect()
+    Card::ALL.iter().map(|&card| Slot { card, hidden: false }).collect()
 }
 
-/// A saved arrangement, repaired: unknown spans clamped, missing cards appended, repeats dropped.
+/// Columns (of 12) for each shown card: the wide ones take a full row, the clips leave
+/// a third beside them for the small cards, and small cards without the clips share a
+/// row. A narrow window stacks everything.
+fn spans(shown: &[Card], width: f32) -> Vec<u32> {
+    let small = shown.iter().filter(|c| c.small()).count() as u32;
+    let recent = shown.contains(&Card::Recent);
+    shown
+        .iter()
+        .map(|c| match c {
+            _ if width < 900.0 => COLUMNS,
+            Card::Recent if small > 0 => 8,
+            c if c.small() && recent => 4,
+            c if c.small() => COLUMNS / small,
+            _ => COLUMNS,
+        })
+        .collect()
+}
+
+/// A saved arrangement, repaired: missing cards appended, repeats dropped.
 fn repair(mut slots: Vec<Slot>) -> Vec<Slot> {
     let mut seen = Vec::new();
     slots.retain(|s| {
@@ -80,12 +93,9 @@ fn repair(mut slots: Vec<Slot>) -> Vec<Slot> {
         seen.push(s.card);
         fresh
     });
-    for s in &mut slots {
-        s.span = s.span.clamp(s.card.spans().1, COLUMNS);
-    }
     for card in Card::ALL {
         if !slots.iter().any(|s| s.card == card) {
-            slots.push(Slot { card, span: card.spans().0, hidden: false });
+            slots.push(Slot { card, hidden: false });
         }
     }
     slots
@@ -234,7 +244,7 @@ fn header(ui: &mut egui::Ui, theme: &MonetTheme, edit: &mut Edit, slots: &mut Ve
         ui.label(RichText::new(t("Home")).size(26.0).strong().color(theme.on_surface));
         if edit.on {
             ui.add_space(10.0);
-            ui.label(RichText::new(t("Drag cards to move them, drag the right edge to resize, × to hide.")).size(12.5).color(theme.on_surface_variant));
+            ui.label(RichText::new(t("Drag cards to move them, × to hide. Their size follows the window.")).size(12.5).color(theme.on_surface_variant));
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if edit.on {
@@ -318,14 +328,11 @@ pub fn show(ui: &mut egui::Ui, h: &mut Home<'_>) {
         let pointer = ui.ctx().pointer_latest_pos();
         let mut sky = Skyline { tops: [0.0; COLUMNS as usize] };
         let mut targets = Vec::new();
-        let mut resize: Option<(Card, u32)> = None;
         let mut hide: Option<Card> = None;
         let mut carried: Option<(Card, Rect)> = None;
 
-        for slot in slots.iter().filter(|s| !s.hidden) {
-            // Narrow windows stack cards that would be too thin.
-            let natural_w = col_w * slot.span as f32 + GAP * (slot.span - 1) as f32;
-            let span = if natural_w < 260.0 { COLUMNS } else { slot.span };
+        let shown: Vec<Card> = slots.iter().filter(|s| !s.hidden).map(|s| s.card).collect();
+        for (slot, span) in slots.iter().filter(|s| !s.hidden).zip(spans(&shown, width)) {
             let (col, top) = sky.place(span);
             let w = span as f32 * col_w + (span - 1) as f32 * GAP;
             let last_h = edit.targets.iter().find(|(c, _)| *c == slot.card).map_or(120.0, |(_, r)| r.height());
@@ -358,20 +365,6 @@ pub fn show(ui: &mut egui::Ui, h: &mut Home<'_>) {
                 if mover.drag_started() {
                     if let Some(p) = pointer {
                         edit.dragging = Some((slot.card, p - rect.min));
-                    }
-                }
-                // Resizing: the right edge, snapping to columns.
-                let edge = Rect::from_x_y_ranges(rect.right() - 6.0..=rect.right() + 8.0, rect.y_range());
-                let grip = ui.interact(edge, egui::Id::new(("home_card_size", slot.card)), Sense::drag());
-                if grip.hovered() || grip.dragged() {
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
-                    ui.painter().rect_filled(Rect::from_center_size(Pos2::new(rect.right() + 1.0, rect.center().y), Vec2::new(4.0, 40.0)), 2.0, theme.primary);
-                }
-                if grip.dragged() {
-                    if let Some(p) = pointer {
-                        let left = origin.x + col as f32 * (col_w + GAP);
-                        let cols = ((p.x - left + GAP) / (col_w + GAP)).round() as u32;
-                        resize = Some((slot.card, cols.clamp(slot.card.spans().1, COLUMNS - col)));
                     }
                 }
                 // Hiding.
@@ -424,14 +417,6 @@ pub fn show(ui: &mut egui::Ui, h: &mut Home<'_>) {
         } else if edit.dragging.is_some() && ui.input(|i| i.pointer.any_released()) {
             edit.dragging = None;
         }
-        if let Some((card, span)) = resize {
-            if let Some(s) = slots.iter_mut().find(|s| s.card == card) {
-                if s.span != span {
-                    s.span = span;
-                    changed = true;
-                }
-            }
-        }
         if let Some(card) = hide {
             if let Some(s) = slots.iter_mut().find(|s| s.card == card) {
                 s.hidden = true;
@@ -482,15 +467,22 @@ mod tests {
 
     #[test]
     fn saved_arrangements_are_repaired() {
-        let saved = vec![
-            Slot { card: Card::Recent, span: 1, hidden: false },
-            Slot { card: Card::Recent, span: 6, hidden: true },
-            Slot { card: Card::Games, span: 40, hidden: true },
-        ];
-        let fixed = repair(saved);
+        // A file from before sizes were automatic still loads; its spans are ignored.
+        let old = r#"[{"card":"Recent","span":1,"hidden":false},{"card":"Recent","span":6,"hidden":true},{"card":"Games","span":40,"hidden":true}]"#;
+        let fixed = repair(serde_json::from_str(old).unwrap());
         assert_eq!(fixed.len(), Card::ALL.len());
-        assert_eq!(fixed[0], Slot { card: Card::Recent, span: 4, hidden: false });
-        assert_eq!(fixed[1], Slot { card: Card::Games, span: 12, hidden: true });
+        assert_eq!(fixed[0], Slot { card: Card::Recent, hidden: false });
+        assert_eq!(fixed[1], Slot { card: Card::Games, hidden: true });
         assert!(Card::ALL.iter().all(|c| fixed.iter().filter(|s| s.card == *c).count() == 1));
+    }
+
+    #[test]
+    fn widths_follow_the_window_and_the_shown_cards() {
+        use Card::*;
+        assert_eq!(spans(&[Status, Controls, Recent, Summary, Games], 1600.0), vec![12, 12, 8, 4, 4]);
+        assert_eq!(spans(&[Status, Recent], 1600.0), vec![12, 12]);
+        assert_eq!(spans(&[Summary, Games], 1600.0), vec![6, 6]);
+        assert_eq!(spans(&[Games], 1600.0), vec![12]);
+        assert_eq!(spans(&[Recent, Summary], 800.0), vec![12, 12]);
     }
 }

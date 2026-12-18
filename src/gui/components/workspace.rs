@@ -1,7 +1,7 @@
 //! Pages made of panels the user arranges (new interface, beta), like OBS docks:
-//! drag a tab to move its panel, drag the gaps to resize, close panels and bring them
-//! back from the "Panels" menu, or start over from a ready-made layout. Each page's
-//! layout is saved in the config folder.
+//! drag a tab to move its panel, close panels and bring them back from the "Panels"
+//! menu, or start over from a ready-made layout. Sizes aren't set by hand: they follow
+//! the window and the panels' content. Each page's layout is saved in the config folder.
 
 use std::path::PathBuf;
 
@@ -231,6 +231,52 @@ fn wanted<P: PanelKind>(tree: &Tree<P>, at: NodeIndex, heights: &[(P, f32)]) -> 
     }
 }
 
+/// Whether a part of the layout holds a flexible panel (a video), which takes the room
+/// the others leave.
+fn holds_flexible<P: PanelKind>(tree: &Tree<P>, at: NodeIndex, flexible: &[P]) -> bool {
+    if at.0 >= tree.len() {
+        return false;
+    }
+    match &tree[at] {
+        Node::Leaf { tabs, .. } => tabs.iter().any(|t| flexible.contains(t)),
+        Node::Vertical { .. } | Node::Horizontal { .. } => {
+            holds_flexible(tree, at.left(), flexible) || holds_flexible(tree, at.right(), flexible)
+        }
+        Node::Empty => false,
+    }
+}
+
+/// Width of a column of content panels beside a flexible one, from the window's room.
+fn side_width(total: f32) -> f32 {
+    (total * 0.3).clamp(300.0, 440.0).min(total * 0.5)
+}
+
+/// Sets every left/right gap from the window: a column of content panels beside a
+/// flexible one gets a fixed share, two alike split evenly. Returns true when something moved.
+fn fit_widths<P: PanelKind>(tree: &mut Tree<P>, flexible: &[P]) -> bool {
+    let mut moved = false;
+    for i in 0..tree.len() {
+        let at = NodeIndex(i);
+        let Node::Horizontal { rect, fraction } = &tree[at] else { continue };
+        let (total, old) = (rect.width(), *fraction);
+        if !total.is_finite() || total < 40.0 {
+            continue;
+        }
+        let goal = match (holds_flexible(tree, at.left(), flexible), holds_flexible(tree, at.right(), flexible)) {
+            (false, true) => side_width(total) / total,
+            (true, false) => 1.0 - side_width(total) / total,
+            _ => 0.5,
+        };
+        if (goal - old).abs() > 0.001 {
+            if let Node::Horizontal { fraction, .. } = &mut tree[at] {
+                *fraction = goal;
+            }
+            moved = true;
+        }
+    }
+    moved
+}
+
 /// Moves every top/bottom gap so content-sized parts get just their content's height
 /// and flexible ones the rest, `step` of the way there (1 = at once, less glides over a
 /// few frames). Returns true when something moved.
@@ -248,8 +294,11 @@ fn fit_heights<P: PanelKind>(tree: &mut Tree<P>, heights: &[(P, f32)], step: f32
         let goal = match (first, second) {
             (Some(a), None) => (a + GAP / 2.0) / total,
             (None, Some(b)) => 1.0 - (b + GAP / 2.0) / total,
+            // Both fit: the top one gets just its content and the bottom one the rest,
+            // so the panels stay packed at the top.
+            (Some(a), Some(b)) if a + b + GAP <= total => (a + GAP / 2.0) / total,
             (Some(a), Some(b)) => a / (a + b),
-            (None, None) => continue,
+            (None, None) => 0.5,
         }
         .clamp(0.08, 0.92);
         if (goal - old).abs() > 0.002 {
@@ -289,10 +338,11 @@ fn style(ui: &egui::Ui, theme: &MonetTheme) -> Style {
     s.buttons.close_tab_active_color = theme.on_surface;
     s.buttons.close_tab_bg_fill = theme.surface_container_highest;
     s.separator.width = 8.0;
-    s.separator.extra_interact_width = 4.0;
     s.separator.color_idle = egui::Color32::TRANSPARENT;
-    s.separator.color_hovered = theme.primary.gamma_multiply(0.5);
-    s.separator.color_dragged = theme.primary;
+    // The gaps can't be dragged (sizes are automatic), so they don't light up either.
+    s.separator.extra_interact_width = 0.0;
+    s.separator.color_hovered = egui::Color32::TRANSPARENT;
+    s.separator.color_dragged = egui::Color32::TRANSPARENT;
     s.overlay.selection_color = theme.primary.gamma_multiply(0.35);
     s
 }
@@ -342,6 +392,7 @@ pub fn show<P: PanelKind, V: PanelPage<P>>(ui: &mut egui::Ui, theme: &MonetTheme
             ui.label(egui::RichText::new(t("All panels are closed. Open them from the Panels menu or pick a layout.")).color(theme.on_surface_variant));
         });
     } else {
+        let flexible: Vec<P> = P::ALL.iter().copied().filter(|p| page.flexible(*p)).collect();
         let mut viewer = Viewer { page, heights: Vec::new(), rects: Vec::new() };
         DockArea::new(&mut held.dock)
             .id(id.with("dock"))
@@ -350,6 +401,19 @@ pub fn show<P: PanelKind, V: PanelPage<P>>(ui: &mut egui::Ui, theme: &MonetTheme
             .show_add_buttons(false)
             .tab_context_menus(false)
             .show_inside(ui, &mut viewer);
+        // egui_dock always lets the gaps be dragged; undo any drag at once and hide the
+        // resize cursor, so they read as plain gaps.
+        ui.ctx().output_mut(|o| {
+            if matches!(
+                o.cursor_icon,
+                egui::CursorIcon::ResizeHorizontal | egui::CursorIcon::ResizeVertical | egui::CursorIcon::ResizeColumn | egui::CursorIcon::ResizeRow
+            ) {
+                o.cursor_icon = egui::CursorIcon::Default;
+            }
+        });
+        if fit_widths(held.dock.main_surface_mut(), &flexible) {
+            ui.ctx().request_repaint();
+        }
         // Sizes hold still while the pointer is over a content-sized panel, so opening a
         // section there doesn't pull the next button away from under it (the panel
         // scrolls meanwhile); they glide to fit once the pointer moves on.
@@ -428,8 +492,9 @@ mod tests {
         let want_low = TAB_BAR + 102.0 + GAP + TAB_BAR + 302.0;
         let Node::Vertical { fraction, .. } = tree[NodeIndex::root()] else { panic!() };
         assert!((fraction - (1.0 - (want_low + GAP / 2.0) / 1000.0)).abs() < 0.001, "{}", fraction);
+        // Both fit in the lower half's 500: B gets just its height.
         let Node::Vertical { fraction, .. } = tree[low] else { panic!() };
-        assert!((fraction - (TAB_BAR + 102.0) / (TAB_BAR + 102.0 + TAB_BAR + 302.0)).abs() < 0.001);
+        assert!((fraction - (TAB_BAR + 102.0 + GAP / 2.0) / 500.0).abs() < 0.001, "{}", fraction);
         // Settled: nothing moves on the next frame.
         assert!(!fit_heights(tree, &[(T::B, 100.0), (T::C, 300.0)], 1.0));
     }
