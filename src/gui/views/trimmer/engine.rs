@@ -271,6 +271,10 @@ pub struct PlayerState {
     pub sound_overlays_dirty_since: Option<Instant>,
     /// Undo and redo of edits.
     pub history: super::history::History,
+    /// Seconds of the clip picked as its cover picture.
+    pub cover: Option<f64>,
+    /// The edits as last written to disk, so they are only written when they change.
+    pub saved_text: String,
 }
 
 pub fn format_file_size(bytes: u64) -> String {
@@ -473,6 +477,8 @@ impl PlayerState {
             last_pointer_move: Instant::now(),
             pending_seek: None,
             history: Default::default(),
+            cover: None,
+            saved_text: String::new(),
             last_seek_spawn: Instant::now() - Duration::from_secs(1),
             last_sound_overlays: Vec::new(),
             last_audio_mix: Some(crate::export::AudioMix::default()),
@@ -481,6 +487,7 @@ impl PlayerState {
         };
 
         state.seek_to(Duration::ZERO);
+        super::restore_edits(&mut state);
         Some(state)
     }
 
@@ -614,7 +621,7 @@ impl PlayerState {
         // Overlay sounds update check (debounced)
         let current_sound_overlays: Vec<crate::gui::views::trimmer::mpv::SoundOverlayConfig> = self.export.overlays.iter().filter_map(|o| {
             match &o.kind {
-                OverlayKind::Audio { path, volume } => Some(crate::gui::views::trimmer::mpv::SoundOverlayConfig {
+                OverlayKind::Audio { path, volume, .. } => Some(crate::gui::views::trimmer::mpv::SoundOverlayConfig {
                     path: path.clone(),
                     start: o.start,
                     end: o.end,

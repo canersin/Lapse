@@ -186,7 +186,7 @@ impl ExportPreset {
             Self::Discord => "Discord",
             Self::Streamable => "Streamable",
             Self::Web => "Web",
-            Self::Vertical => "Vertical",
+            Self::Vertical => "TikTok & Shorts",
             Self::Gif => "GIF",
             Self::Audio(_) => "Audio",
             Self::Size(_) => "Size",
@@ -1309,6 +1309,27 @@ fn plan_overlay_audio(
 ) -> AudioOut {
     let mut parts: Vec<String> = Vec::new();
 
+    // Auto volume: while such a sound plays the game goes down to 35 %.
+    let duck_windows: Vec<(f64, f64)> = overlays
+        .iter()
+        .filter(|o| matches!(o.kind, OverlayKind::Audio { duck: true, .. }))
+        .map(|o| ((o.start - req_start).max(0.0), (o.end - req_start).max(0.0)))
+        .filter(|(a, b)| b > a)
+        .collect();
+    let duck = |chain: &str| -> String {
+        if duck_windows.is_empty() {
+            return String::new();
+        }
+        let when: Vec<String> = duck_windows.iter().map(|(a, b)| format!("between(t,{:.3},{:.3})", a, b)).collect();
+        format!("{}volume=0.35:enable='{}'", if chain.is_empty() { "" } else { "," }, when.join("+"))
+    };
+    // The microphone, which pushes ducked sounds down while you talk.
+    let mic_stream: Option<usize> = if !mix.tracks.is_empty() {
+        mix.tracks.iter().enumerate().take(audio_tracks).find(|(_, t)| t.enabled && t.name == "mic").map(|(i, _)| i)
+    } else {
+        (audio_tracks > 1 && mix.mic).then_some(1)
+    };
+
     if !mix.tracks.is_empty() {
         let active: Vec<(usize, &TrackSetting)> = mix
             .tracks
@@ -1321,6 +1342,13 @@ fn plan_overlay_audio(
             let mut inputs = Vec::new();
             for (idx, track) in &active {
                 let in_tag = format!("[0:a:{}]", idx);
+                if track.name != "mic" && !duck_windows.is_empty() {
+                    let out_tag = format!("[aduck_{}]", idx);
+                    let gain = if (track.volume - 1.0).abs() >= 0.01 { format!("volume={:.2}", track.volume) } else { "anull".into() };
+                    parts.push(format!("{}{}{}{}", in_tag, gain, duck("x"), out_tag));
+                    inputs.push(out_tag);
+                    continue;
+                }
                 if (track.volume - 1.0).abs() >= 0.01 {
                     let out_tag = if *idx == 1 && audio_tracks == 2 && track.name == "mic" {
                         "[mic]".to_string()
@@ -1355,8 +1383,14 @@ fn plan_overlay_audio(
         let clip_has_audio = game || mic;
 
         if clip_has_audio {
+            let game_tag = if game && !duck_windows.is_empty() {
+                parts.push(format!("[0:a:0]anull{}[aduck_0]", duck("x")));
+                "[aduck_0]".to_string()
+            } else {
+                "[0:a:0]".to_string()
+            };
             if game && mic {
-                let mut inputs = vec!["[0:a:0]".to_string()];
+                let mut inputs = vec![game_tag.clone()];
                 if (mix.mic_volume - 1.0).abs() >= 0.01 {
                     if mix.mic_volume > 1.0 {
                         parts.push(format!("[0:a:1]volume={:.2},alimiter=limit=0.95[mic]", mix.mic_volume));
@@ -1369,7 +1403,7 @@ fn plan_overlay_audio(
                 }
                 parts.push(format!("{}amix=inputs=2:normalize=0[abase]", inputs.join("")));
             } else if game {
-                parts.push("[0:a:0]anull[abase]".to_string());
+                parts.push(format!("{}anull[abase]", game_tag));
             } else if mic {
                 if (mix.mic_volume - 1.0).abs() >= 0.01 {
                     if mix.mic_volume > 1.0 {
@@ -1392,28 +1426,35 @@ fn plan_overlay_audio(
     let mut sound_overlay_entries = Vec::new();
     for (i, o) in overlays.iter().enumerate() {
         match &o.kind {
-            OverlayKind::Audio { volume, .. } => {
+            OverlayKind::Audio { volume, duck, .. } => {
                 if let Some(&inp) = overlay_input_map.get(&i) {
-                    sound_overlay_entries.push((inp, *volume, o));
+                    sound_overlay_entries.push((inp, *volume, o, *duck));
                 }
             }
             OverlayKind::Video { sound: true, volume, .. } => {
                 if let Some(&inp) = overlay_input_map.get(&i) {
-                    sound_overlay_entries.push((inp, *volume, o));
+                    sound_overlay_entries.push((inp, *volume, o, false));
                 }
             }
             _ => {}
         }
     }
 
-    for (k, &(inp, vol, o)) in sound_overlay_entries.iter().enumerate() {
+    for (k, &(inp, vol, o, ducked)) in sound_overlay_entries.iter().enumerate() {
         let len = (o.end - o.start).max(0.0);
         let rel_start = (o.start - req_start).max(0.0);
         let delay_ms = (rel_start * 1000.0).round() as u64;
-        parts.push(format!(
-            "[{}:a]atrim=0:{:.3},volume={:.2},adelay={}:all=1[a_ov{}]",
-            inp, len, vol, delay_ms, k
-        ));
+        match mic_stream.filter(|_| ducked) {
+            // Pushed down while the microphone picks up talking.
+            Some(mic) => parts.push(format!(
+                "[{}:a]atrim=0:{:.3},volume={:.2},adelay={}:all=1,aformat=channel_layouts=stereo[a_ovraw{k}];[0:a:{}]aformat=channel_layouts=stereo[a_ovsc{k}];[a_ovraw{k}][a_ovsc{k}]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=500[a_ov{k}]",
+                inp, len, vol, delay_ms, mic, k = k
+            )),
+            None => parts.push(format!(
+                "[{}:a]atrim=0:{:.3},volume={:.2},adelay={}:all=1[a_ov{}]",
+                inp, len, vol, delay_ms, k
+            )),
+        }
     }
 
     let mut amix_inputs = vec!["[abase]".to_string()];
@@ -2584,6 +2625,26 @@ mod tests {
             let _ = std::fs::copy(&filled, std::path::Path::new(&keep_dir).join("fx-fill.mp4"));
         }
 
+        // Music with auto volume: the game sound goes down under it; soft joins at a cut.
+        let music = dir.join("music.wav");
+        let ok = crate::utils::ffmpeg_cmd().args(["-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=1000:d=4"]).arg(&music).status().unwrap().success();
+        assert!(ok);
+        let song = Overlay { kind: OverlayKind::Audio { path: music.clone(), volume: 0.5, duck: true }, x: 0.5, y: 0.5, start: 6.0, end: 10.0 };
+        let ducked = dir.join("fx-duck.mp4");
+        let job = start(ExportRequest { effects: crate::effects::Effects { cuts: vec![(11.0, 12.0)], smooth: true, ..Default::default() }, input: input.clone(), start: 2.0, end: 14.0, preset: ExportPreset::Precise, audio: AudioMix::default(), output: ducked.clone(), crop: None, overlays: vec![song] });
+        let state = loop {
+            let s = job.state();
+            if !matches!(s, ExportState::Running { .. }) {
+                break s;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        };
+        assert!(matches!(state, ExportState::Done { .. }), "duck: {:?}", state);
+        assert!((crate::clip_index::probe_duration(&ducked) - 11.0).abs() < 0.3);
+        if let Ok(keep_dir) = std::env::var("LAPSE_KEEP_FX") {
+            let _ = std::fs::copy(&ducked, std::path::Path::new(&keep_dir).join("fx-duck.mp4"));
+        }
+
         // A blurred area on top of the effects.
         let blurred = dir.join("fx-blur.mp4");
         let hide = Overlay { kind: OverlayKind::Blur { w: 0.3, h: 0.2 }, x: 0.25, y: 0.25, start: 2.0, end: 14.0 };
@@ -2961,6 +3022,7 @@ mod tests {
                 kind: OverlayKind::Audio {
                     path: PathBuf::from("/a/sound.mp3"),
                     volume: 0.8,
+                    duck: false,
                 },
                 x: 0.0,
                 y: 0.0,
@@ -3022,6 +3084,7 @@ mod tests {
                 kind: OverlayKind::Audio {
                     path: PathBuf::from("/a/sound.mp3"),
                     volume: 0.8,
+                    duck: false,
                 },
                 x: 0.0,
                 y: 0.0,

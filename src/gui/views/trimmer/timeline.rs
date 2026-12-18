@@ -484,6 +484,39 @@ pub fn render_timeline_sized(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut 
         painter.rect_stroke(r, 0.0, Stroke::new(1.0_f32, theme.error));
     }
 
+    // Cut edges can be dragged, like clip edges in an editor. A video filling the cut
+    // moves and stretches with it.
+    let pointer_now = ui.input(|i| i.pointer.interact_pos().or(i.pointer.hover_pos()));
+    for ci in 0..state.export.effects.cuts.len() {
+        let (a, b) = state.export.effects.cuts[ci];
+        let (lo, hi) = (a.min(b), a.max(b));
+        for (side, edge) in [(0, lo), (1, hi)] {
+            if !shown(edge as f32) {
+                continue;
+            }
+            let x = x_of(edge as f32);
+            let hit = Rect::from_center_size(Pos2::new(x, strip.center().y), Vec2::new(10.0, strip.height()));
+            let r = ui.interact(hit, ui.id().with(("cut_edge", ci, side)), Sense::drag());
+            if r.hovered() || r.dragged() {
+                ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
+                painter.line_segment([Pos2::new(x, strip.top()), Pos2::new(x, strip.bottom())], Stroke::new(3.0_f32, theme.on_surface));
+            }
+            if let (true, Some(p)) = (r.dragged(), pointer_now) {
+                let t = secs_of(p.x) as f64;
+                let (new_lo, new_hi) = if side == 0 { (t.clamp(0.0, hi - 0.1), hi) } else { (lo, t.clamp(lo + 0.1, dur as f64)) };
+                let fx = &mut state.export.effects;
+                if let Some(ins) = fx.inserts.iter_mut().find(|ins| (ins.at - lo).abs() < 0.01) {
+                    ins.at = new_lo;
+                    let len_id = egui::Id::new(("insert_len", ins.path.clone()));
+                    let len: f64 = ui.data(|d| d.get_temp(len_id)).unwrap_or(f64::MAX);
+                    ins.to = (ins.from + (new_hi - new_lo)).min(len).max(ins.from + 0.1);
+                }
+                fx.cuts[ci] = (new_lo, new_hi);
+                seek = Some(Duration::from_secs_f64(t.max(0.0)));
+            }
+        }
+    }
+
     // Slowed parts: a blue band along the top with the factor.
     for part in &state.export.effects.slow {
         let r = Rect::from_x_y_ranges(x_of(part.from as f32)..=x_of(part.to as f32), strip.top()..=strip.top() + 14.0);

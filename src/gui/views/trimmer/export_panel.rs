@@ -300,6 +300,24 @@ fn edits_group(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) {
         }
     });
 
+    // A quick highlight: only the moments around the kills (or your own marks) stay.
+    let marks = super::timeline::all_marks(state);
+    let kills: Vec<f64> = marks.iter().filter(|(_, m)| *m == super::timeline::MarkSource::Kill).map(|(t, _)| *t).collect();
+    let own: Vec<f64> = marks.iter().filter(|(_, m)| *m == super::timeline::MarkSource::Marker).map(|(t, _)| *t).collect();
+    let (moments, label) = if !kills.is_empty() { (kills, t("Keep only the kills")) } else { (own, t("Keep only around my marks")) };
+    if !moments.is_empty()
+        && m3_small_button(ui, theme, label)
+            .on_hover_text(t("Cuts out everything except 4 seconds before and 2 seconds after each one. Undo with Ctrl+Z."))
+            .clicked()
+    {
+        let (a, b) = (state.trim_start.as_secs_f64(), state.trim_end.as_secs_f64());
+        let fx = &mut state.export.effects;
+        fx.cuts = crate::effects::cuts_keeping(a, b, &moments, 4.0, 2.0);
+        // Videos that filled the old cuts would land somewhere random now.
+        let cuts = fx.cuts.clone();
+        fx.inserts.retain(|ins| !cuts.iter().any(|&(c, d)| ins.at > c + 0.01 && ins.at < d));
+    }
+
     // The list, in clip order.
     enum Item {
         Cut(usize),
@@ -316,6 +334,15 @@ fn edits_group(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) {
     items.sort_by(|a, b| a.0.total_cmp(&b.0));
     if items.is_empty() {
         hint(ui, theme, t("Cut out boring parts, or put another video in. Each can get a video of its own."));
+    }
+
+    let fx = &mut state.export.effects;
+    if !fx.cuts.is_empty() || !fx.inserts.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            crate::gui::components::motion::m3_switch(ui, theme, &mut fx.smooth);
+            ui.label(egui::RichText::new(t("Soft transitions")).size(12.5).color(theme.on_surface));
+            hint(ui, theme, t("(a short fade where parts meet)"));
+        });
     }
 
     let mut remove_cut = None;

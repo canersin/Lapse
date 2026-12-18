@@ -61,6 +61,9 @@ pub enum OverlayKind {
         path: PathBuf,
         /// Volume in 0.0..=2.0 (default 1.0).
         volume: f32,
+        /// Auto volume: the game sound goes down while it plays, and it goes down
+        /// while you talk.
+        duck: bool,
     },
     /// Hides what is under it (a name, the chat) behind a heavy blur.
     Blur {
@@ -121,6 +124,7 @@ impl Overlay {
             kind: OverlayKind::Audio {
                 path,
                 volume: 1.0,
+                duck: true,
             },
             x: 0.5,
             y: 0.5,
@@ -1278,7 +1282,7 @@ pub fn render_export_panel_overlays(ui: &mut egui::Ui, theme: &MonetTheme, state
                                     });
                                     ui.end_row();
                                 }
-                                OverlayKind::Audio { path, volume } => {
+                                OverlayKind::Audio { path, volume, duck } => {
                                     // Row 1: Audio path info + replace button
                                     ui.add(egui::Label::new(
                                         RichText::new(t("Sound")).size(12.5).strong().color(theme.on_surface_variant),
@@ -1315,6 +1319,15 @@ pub fn render_export_panel_overlays(ui: &mut egui::Ui, theme: &MonetTheme, state
                                             *volume = v as f32;
                                         }
                                         ui.label(RichText::new(format!("{:.0}%", *volume * 100.0)).size(12.0).color(theme.on_surface_variant));
+                                    });
+                                    ui.end_row();
+
+                                    ui.add(egui::Label::new(
+                                        RichText::new(t("Auto volume")).size(12.5).strong().color(theme.on_surface_variant),
+                                    ));
+                                    ui.horizontal_wrapped(|ui| {
+                                        crate::gui::components::motion::m3_switch(ui, theme, duck);
+                                        ui.label(RichText::new(t("Game sound goes down while it plays, and it goes down while you talk")).size(12.0).color(theme.on_surface_variant));
                                     });
                                     ui.end_row();
                                 }

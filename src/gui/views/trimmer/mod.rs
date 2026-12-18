@@ -9,6 +9,7 @@ mod dock;
 pub mod engine;
 pub mod export_panel;
 mod history;
+mod saved;
 mod fullscreen;
 pub mod mpv;
 pub mod overlays;
@@ -48,6 +49,7 @@ pub fn render_player(player_state: &mut Option<PlayerState>, theme: &MonetTheme,
 
     let Some(state) = player_state.as_mut() else { return };
     handle_keys(ui, state, &mut seek);
+    take_files(ui, state);
     state.tick(ctx);
     if state.is_playing && state.loop_cut_preview && state.current_time >= state.trim_end {
         seek = Some(state.trim_start);
@@ -100,6 +102,9 @@ pub fn render_player(player_state: &mut Option<PlayerState>, theme: &MonetTheme,
     let busy = ui.input(|i| i.pointer.any_down()) || ui.ctx().wants_keyboard_input();
     let snap = history::Snap::of(state);
     state.history.track(snap, busy);
+    if !busy {
+        store_edits(state);
+    }
 
     if let Some(target) = seek {
         state.request_seek(target);
@@ -278,6 +283,12 @@ fn header(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState, save_p
             ui.add_space(12.0);
             if m3_small_button(ui, theme, t("Show in folder")).clicked() {
                 let _ = open::that(state.video_path.parent().unwrap_or(&state.video_path));
+            }
+            if m3_small_button(ui, theme, t("Use as cover"))
+                .on_hover_text(t("The picture at the playhead becomes the clip's picture in the library."))
+                .clicked()
+            {
+                set_cover(ui.ctx(), state, save_path);
             }
             if m3_small_button(ui, theme, t("Save frame"))
                 .on_hover_text(t("Saves the picture at the playhead as a PNG next to the clip."))
@@ -734,4 +745,174 @@ pub(super) fn draw_seek_flash(ui: &egui::Ui, video: Rect) {
     painter.rect_filled(bubble, bubble.height() / 2.0, Color32::from_black_alpha((150.0 * fade) as u8));
     painter.galley(bubble.center() - galley.size() / 2.0, galley, Color32::WHITE);
     ui.ctx().request_repaint();
+}
+
+/// Files dropped on the window (X11, Windows), or copied in a file manager and pasted
+/// with Ctrl+V (Wayland, where dropping isn't passed on): a video is put in at the
+/// playhead, a picture goes on top of the clip, a sound plays under it.
+fn take_files(ui: &egui::Ui, state: &mut PlayerState) {
+    let typing = ui.ctx().wants_keyboard_input();
+    let mut paths: Vec<std::path::PathBuf> = ui.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
+    if !typing {
+        let pasted: Vec<String> = ui.input(|i| i.events.iter().filter_map(|e| if let egui::Event::Paste(t) = e { Some(t.clone()) } else { None }).collect());
+        paths.extend(pasted.iter().flat_map(|t| pasted_paths(t)));
+    }
+    let now = state.current_time.as_secs_f64();
+    for path in paths {
+        let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let end = state.trim_end.as_secs_f64().max(now + 0.1);
+        match ext.as_str() {
+            "mp4" | "mkv" | "webm" | "mov" => {
+                let len = crate::clip_index::probe_duration(&path);
+                if len >= 0.1 {
+                    let has_audio = crate::export::audio_stream_count(&path) > 0;
+                    state.export.effects.inserts.push(crate::effects::Insert::new(now, path, 0.0, len, has_audio));
+                }
+            }
+            "png" | "jpg" | "jpeg" | "webp" | "gif" => {
+                state.export.overlays.push(overlays::Overlay::new_image(path, now, end));
+                state.export.selected = Some(state.export.overlays.len() - 1);
+            }
+            "mp3" | "wav" | "ogg" | "opus" | "flac" | "m4a" | "aac" => {
+                state.export.overlays.push(overlays::Overlay::new_audio(path, now, end));
+                state.export.selected = Some(state.export.overlays.len() - 1);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Paths in pasted text: file:// links (as file managers copy them) or plain absolute
+/// paths, one per line, only ones that exist.
+fn pasted_paths(text: &str) -> Vec<std::path::PathBuf> {
+    text.lines()
+        .map(str::trim)
+        .filter_map(|line| {
+            let raw = line.strip_prefix("file://").map(percent_decode).unwrap_or_else(|| line.to_string());
+            let p = std::path::PathBuf::from(raw);
+            (p.is_absolute() && p.is_file()).then_some(p)
+        })
+        .collect()
+}
+
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: u8| (b as char).to_digit(16).map(|d| d as u8);
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                out.push(hi * 16 + lo);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+#[cfg(test)]
+mod paste_tests {
+    #[test]
+    fn file_links_are_decoded_and_must_exist() {
+        let dir = std::env::temp_dir().join(format!("lapse paste ğ {}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a b.mp4");
+        std::fs::write(&file, b"x").unwrap();
+        let link = format!("file://{}", file.display()).replace(' ', "%20").replace('ğ', "%C4%9F");
+        assert_eq!(super::pasted_paths(&format!("{}\nfile:///nope/x.mp4\nhello", link)), vec![file.clone()]);
+        assert_eq!(super::pasted_paths(&file.display().to_string()), vec![file.clone()]);
+        assert_eq!(super::percent_decode("abc%"), "abc%");
+        assert_eq!(super::percent_decode("%ğğ"), "%ğğ");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+fn edits_file(clip: &std::path::Path) -> Option<std::path::PathBuf> {
+    crate::config::Config::get_config_dir().ok().map(|dir| saved::path_for(&dir, clip))
+}
+
+fn current_edits(state: &PlayerState) -> saved::SavedEdits {
+    saved::SavedEdits {
+        trim_start: state.trim_start.as_secs_f64(),
+        trim_end: state.trim_end.as_secs_f64(),
+        effects: state.export.effects.clone(),
+        overlays: state.export.overlays.clone(),
+        crop: state.export.crop,
+        crop_aspect: state.export.crop_aspect,
+        cover: state.cover,
+    }
+}
+
+/// Puts back the edits made the last time this clip was open.
+pub(super) fn restore_edits(state: &mut PlayerState) {
+    let Some(file) = edits_file(&state.video_path) else { return };
+    let Some(edits) = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).and_then(|v| saved::from_json(&v)) else { return };
+    let dur = state.duration.as_secs_f64();
+    let start = edits.trim_start.clamp(0.0, dur);
+    let end = edits.trim_end.clamp(start, dur);
+    if end - start >= 0.1 {
+        state.trim_start = Duration::from_secs_f64(start);
+        state.trim_end = Duration::from_secs_f64(end);
+    }
+    state.export.effects = edits.effects;
+    state.export.overlays = edits.overlays;
+    state.export.crop = edits.crop;
+    state.export.crop_aspect = edits.crop_aspect;
+    state.cover = edits.cover;
+    state.saved_text = serde_json::to_string_pretty(&saved::to_json(&current_edits(state))).unwrap_or_default();
+}
+
+/// Writes the edits when they changed; a clip with nothing done to it keeps no file.
+fn store_edits(state: &mut PlayerState) {
+    let edits = current_edits(state);
+    let untouched = edits.effects.is_plain()
+        && edits.overlays.is_empty()
+        && edits.crop.is_none()
+        && edits.cover.is_none()
+        && edits.trim_start < 0.05
+        && (edits.trim_end - state.duration.as_secs_f64()).abs() < 0.05;
+    let text = if untouched { String::new() } else { serde_json::to_string_pretty(&saved::to_json(&edits)).unwrap_or_default() };
+    if text == state.saved_text {
+        return;
+    }
+    if let Some(file) = edits_file(&state.video_path) {
+        if text.is_empty() {
+            let _ = std::fs::remove_file(&file);
+        } else {
+            let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
+            let _ = std::fs::write(&file, &text);
+        }
+    }
+    state.saved_text = text;
+}
+
+/// The frame at the playhead becomes the clip's library picture.
+fn set_cover(ctx: &egui::Context, state: &mut PlayerState, save_path: &std::path::Path) {
+    let at = state.current_time.as_secs_f64();
+    state.cover = Some(at);
+    let video = state.video_path.clone();
+    let thumb = crate::clip_index::thumb_path_for(save_path, &video);
+    let ctx = ctx.clone();
+    std::thread::spawn(move || {
+        if let Some(dir) = thumb.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let ok = crate::utils::ffmpeg_cmd()
+            .args(["-nostdin", "-loglevel", "error", "-ss", &format!("{:.3}", at), "-i"])
+            .arg(&video)
+            .args(["-vf", "scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:-1:-1", "-frames:v", "1", "-update", "1", "-y"])
+            .arg(&thumb)
+            .stdin(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        let msg = if ok { t("Cover set").to_string() } else { t("Couldn't set the cover").to_string() };
+        *FRAME_RESULT.lock().unwrap_or_else(|e| e.into_inner()) = Some((msg, std::time::Instant::now()));
+        // The library shows the new picture instead of the cached one.
+        ctx.forget_image(&format!("file://{}", thumb.display()));
+        ctx.request_repaint();
+    });
 }

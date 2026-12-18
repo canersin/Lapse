@@ -69,6 +69,8 @@ pub struct Effects {
     pub fade_out: f32,
     pub color: ColorAdjust,
     pub inserts: Vec<Insert>,
+    /// A short dip to black (and sound) where parts meet: at cuts and around videos put in.
+    pub smooth: bool,
 }
 
 impl Default for Effects {
@@ -82,6 +84,7 @@ impl Default for Effects {
             fade_out: 0.0,
             color: ColorAdjust::default(),
             inserts: Vec::new(),
+            smooth: false,
         }
     }
 }
@@ -198,6 +201,37 @@ pub fn kept_segments(start: f64, end: f64, cuts: &[(f64, f64)]) -> Vec<(f64, f64
     }
 
     result
+}
+
+/// Cuts that keep only the moments around `moments` (each from `before` s ahead to
+/// `after` s past it, overlapping ones joined) inside [start, end].
+pub fn cuts_keeping(start: f64, end: f64, moments: &[f64], before: f64, after: f64) -> Vec<(f64, f64)> {
+    let mut keep: Vec<(f64, f64)> = moments
+        .iter()
+        .filter(|m| **m >= start - after && **m <= end + before)
+        .map(|m| ((m - before).max(start), (m + after).min(end)))
+        .filter(|(a, b)| b > a)
+        .collect();
+    keep.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut merged: Vec<(f64, f64)> = Vec::new();
+    for (a, b) in keep {
+        match merged.last_mut() {
+            Some(last) if a <= last.1 + 0.5 => last.1 = last.1.max(b),
+            _ => merged.push((a, b)),
+        }
+    }
+    let mut cuts = Vec::new();
+    let mut pos = start;
+    for (a, b) in &merged {
+        if a - pos >= 0.1 {
+            cuts.push((pos, *a));
+        }
+        pos = *b;
+    }
+    if !merged.is_empty() && end - pos >= 0.1 {
+        cuts.push((pos, end));
+    }
+    cuts
 }
 
 // ── Function 2: pieces ──────────────────────────────────────────────────────
@@ -422,6 +456,38 @@ pub fn effects_pass_args(
 
     let mut chains: Vec<String> = Vec::new();
 
+    // Smooth joins: each piece fades out at its end and in at its start where it meets
+    // another one, so the parts dip through black instead of jumping.
+    let joins = |k: usize, len: f64| -> (Option<f64>, Option<f64>) {
+        if !fx.smooth || n < 2 {
+            return (None, None);
+        }
+        let d = (len / 3.0).min(0.25);
+        ((k > 0).then_some(d), (k + 1 < n).then_some(d))
+    };
+    let video_joins = |k: usize, len: f64| -> String {
+        let (fin, fout) = joins(k, len);
+        let mut out = String::new();
+        if let Some(d) = fin {
+            out.push_str(&format!(",fade=t=in:st=0:d={:.3}", d));
+        }
+        if let Some(d) = fout {
+            out.push_str(&format!(",fade=t=out:st={:.3}:d={:.3}", len - d, d));
+        }
+        out
+    };
+    let audio_joins = |k: usize, len: f64| -> String {
+        let (fin, fout) = joins(k, len);
+        let mut out = String::new();
+        if let Some(d) = fin {
+            out.push_str(&format!(",afade=t=in:st=0:d={:.3}", d));
+        }
+        if let Some(d) = fout {
+            out.push_str(&format!(",afade=t=out:st={:.3}:d={:.3}", len - d, d));
+        }
+        out
+    };
+
     // Per-piece chains
     for (k, p) in ps.iter().enumerate() {
         let (src_idx, a, b, spd_str) = match p.source {
@@ -436,7 +502,8 @@ pub fn effects_pass_args(
 
         // Video
         chains.push(format!(
-            "[{n}:v:0]trim=start={a:.3}:end={b:.3},setpts=(PTS-STARTPTS)/{spd},scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},format=yuv420p[v{k}]",
+            "[{n}:v:0]trim=start={a:.3}:end={b:.3},setpts=(PTS-STARTPTS)/{spd},scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},format=yuv420p{joins}[v{k}]",
+            joins = video_joins(k, p.out_len()),
             n = src_idx,
             a = a,
             b = b,
@@ -487,6 +554,11 @@ pub fn effects_pass_args(
                         )
                     }
                 }
+            };
+            // The piece's join fades go just before its label.
+            let chain = match chain.rfind('[') {
+                Some(at) if fx.smooth => format!("{}{}{}", &chain[..at], audio_joins(k, p.out_len()), &chain[at..]),
+                _ => chain,
             };
             chains.push(chain);
         }
@@ -732,6 +804,32 @@ mod tests {
         // duration: 2/2 + 6/2 = 1 + 3 = 4
         let dur = output_duration(0.0, 10.0, &fx);
         assert!((dur - 4.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn highlight_keeps_a_window_around_each_moment() {
+        // Kills at 10, 12 (joined) and 40 in 0..60, 4 s before and 2 s after.
+        let cuts = cuts_keeping(0.0, 60.0, &[10.0, 12.0, 40.0], 4.0, 2.0);
+        assert_eq!(cuts, vec![(0.0, 6.0), (14.0, 36.0), (42.0, 60.0)]);
+        assert!((output_duration(0.0, 60.0, &Effects { cuts, ..Default::default() }) - 14.0).abs() < 1e-9);
+        // Nothing to keep: no cuts at all (rather than cutting everything).
+        assert!(cuts_keeping(0.0, 60.0, &[], 4.0, 2.0).is_empty());
+        assert!(cuts_keeping(0.0, 60.0, &[100.0], 4.0, 2.0).is_empty());
+    }
+
+    #[test]
+    fn smooth_joins_fade_only_where_parts_meet() {
+        let fx = Effects { cuts: vec![(4.0, 6.0)], smooth: true, ..Default::default() };
+        let args = effects_pass_args(Path::new("in.mp4"), 0.0, 10.0, &fx, 1, 1280, 720, 60.0, &[], false, Path::new("out.mkv"));
+        let graph = &args[args.iter().position(|a| a == "-filter_complex").unwrap() + 1];
+        // First piece (4 s): only a fade out at its end; second (4 s): only a fade in.
+        assert!(graph.contains("format=yuv420p,fade=t=out:st=3.750:d=0.250[v0]"), "{}", graph);
+        assert!(graph.contains("format=yuv420p,fade=t=in:st=0:d=0.250[v1]"), "{}", graph);
+        assert!(graph.contains("afade=t=out:st=3.750:d=0.250[a0_0]"), "{}", graph);
+        assert!(graph.contains("afade=t=in:st=0:d=0.250[a1_0]"), "{}", graph);
+        let plain = Effects { cuts: vec![(4.0, 6.0)], ..Default::default() };
+        let args = effects_pass_args(Path::new("in.mp4"), 0.0, 10.0, &plain, 1, 1280, 720, 60.0, &[], false, Path::new("out.mkv"));
+        assert!(!args.iter().any(|a| a.contains("fade=")));
     }
 
     #[test]
