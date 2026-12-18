@@ -175,6 +175,12 @@ pub(super) fn is_kms_start_error(err: &str) -> bool {
     err.contains("gsr_kms_client_init") || err.contains("kms server died or never started")
 }
 
+/// The monitor to record isn't there (switched off, screen locked and blanked, unplugged).
+/// Not a crash: it usually comes back, so the recorder keeps waiting for it.
+pub(super) fn is_display_missing(err: &str) -> bool {
+    err.contains("display \"") && err.contains("not found")
+}
+
 fn kms_capture_available() -> bool {
     if KMS_FAILED.load(Ordering::Relaxed) {
         return false;
@@ -1324,7 +1330,8 @@ impl Recorder {
 
     fn schedule_restart(&mut self) {
         self.consecutive_failures += 1;
-        if self.consecutive_failures > MAX_CONSECUTIVE_FAILURES {
+        let display_missing = self.last_error.as_deref().is_some_and(is_display_missing);
+        if self.consecutive_failures > MAX_CONSECUTIVE_FAILURES && !display_missing {
             self.desired = RecordingMode::None;
             self.next_restart = None;
             notify_async(
@@ -2848,5 +2855,12 @@ mod restart_tests {
     fn a_failed_kms_helper_is_recognised() {
         assert!(super::linux::is_kms_start_error("gsr error: gsr_kms_client_init: kms server died or never started, exit code: 127"));
         assert!(!super::linux::is_kms_start_error("gsr error: -a default_output was specified but no default audio output"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_missing_monitor_is_recognised() {
+        assert!(super::linux::is_display_missing("gsr error: display \"DP-1\" not found, expected one of:"));
+        assert!(!super::linux::is_display_missing("gsr warning: no audio application with the name \"cs2\" was found"));
     }
 }
