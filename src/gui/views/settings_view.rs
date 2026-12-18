@@ -87,27 +87,6 @@ pub fn render_settings(
 
     let initial_config = config.clone();
 
-    if let Some((msg, time)) = status_banner {
-        if time.elapsed().as_secs() < 4 {
-            egui::Frame::none()
-                .fill(theme.primary_container)
-                .rounding(M3Shapes::MEDIUM)
-                .inner_margin(Margin::symmetric(16.0, 10.0))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        m3_vector_icon(ui, IconKind::Check, 16.0, theme.on_primary_container);
-                        ui.add_space(6.0);
-                        ui.label(
-                            RichText::new(msg.as_str())
-                                .color(theme.on_primary_container)
-                                .strong(),
-                        );
-                    });
-                });
-            ui.add_space(12.0);
-        }
-    }
-
     let running = hardware.status.is_some_and(|s| s.recording);
     let tab_id = egui::Id::new("m3_settings_tab_idx");
     let mut current_tab: usize = ui.data_mut(|d| d.get_temp(tab_id).unwrap_or(0));

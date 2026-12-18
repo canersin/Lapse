@@ -165,6 +165,8 @@ struct Viewer<'a, P: PanelKind, V: PanelPage<P>> {
     page: &'a mut V,
     /// Content height of each content-sized panel drawn this frame.
     heights: Vec<(P, f32)>,
+    /// Where those panels are on screen.
+    rects: Vec<egui::Rect>,
 }
 
 impl<P: PanelKind, V: PanelPage<P>> TabViewer for Viewer<'_, P, V> {
@@ -202,6 +204,7 @@ impl<P: PanelKind, V: PanelPage<P>> TabViewer for Viewer<'_, P, V> {
         });
         if !self.page.flexible(*tab) {
             self.heights.push((*tab, resp.response.rect.height()));
+            self.rects.push(ui.clip_rect());
         }
     }
 }
@@ -229,8 +232,9 @@ fn wanted<P: PanelKind>(tree: &Tree<P>, at: NodeIndex, heights: &[(P, f32)]) -> 
 }
 
 /// Moves every top/bottom gap so content-sized parts get just their content's height
-/// and flexible ones the rest. Returns true when something moved.
-fn fit_heights<P: PanelKind>(tree: &mut Tree<P>, heights: &[(P, f32)]) -> bool {
+/// and flexible ones the rest, `step` of the way there (1 = at once, less glides over a
+/// few frames). Returns true when something moved.
+fn fit_heights<P: PanelKind>(tree: &mut Tree<P>, heights: &[(P, f32)], step: f32) -> bool {
     let mut moved = false;
     for i in 0..tree.len() {
         let at = NodeIndex(i);
@@ -249,8 +253,9 @@ fn fit_heights<P: PanelKind>(tree: &mut Tree<P>, heights: &[(P, f32)]) -> bool {
         }
         .clamp(0.08, 0.92);
         if (goal - old).abs() > 0.002 {
+            let next = if (goal - old).abs() < 0.004 { goal } else { old + (goal - old) * step };
             if let Node::Vertical { fraction, .. } = &mut tree[at] {
-                *fraction = goal;
+                *fraction = next;
             }
             moved = true;
         }
@@ -337,7 +342,7 @@ pub fn show<P: PanelKind, V: PanelPage<P>>(ui: &mut egui::Ui, theme: &MonetTheme
             ui.label(egui::RichText::new(t("All panels are closed. Open them from the Panels menu or pick a layout.")).color(theme.on_surface_variant));
         });
     } else {
-        let mut viewer = Viewer { page, heights: Vec::new() };
+        let mut viewer = Viewer { page, heights: Vec::new(), rects: Vec::new() };
         DockArea::new(&mut held.dock)
             .id(id.with("dock"))
             .style(style(ui, theme))
@@ -345,7 +350,14 @@ pub fn show<P: PanelKind, V: PanelPage<P>>(ui: &mut egui::Ui, theme: &MonetTheme
             .show_add_buttons(false)
             .tab_context_menus(false)
             .show_inside(ui, &mut viewer);
-        if fit_heights(held.dock.main_surface_mut(), &viewer.heights) {
+        // Sizes hold still while the pointer is over a content-sized panel, so opening a
+        // section there doesn't pull the next button away from under it (the panel
+        // scrolls meanwhile); they glide to fit once the pointer moves on.
+        let pointer = ui.ctx().pointer_hover_pos();
+        let working = pointer.is_some_and(|p| viewer.rects.iter().any(|r| r.contains(p)))
+            || ui.input(|i| i.pointer.any_down());
+        let step = if crate::gui::components::motion::wobbly() { 0.25 } else { 0.4 };
+        if !working && fit_heights(held.dock.main_surface_mut(), &viewer.heights, step) {
             ui.ctx().request_repaint();
         }
     }
@@ -412,13 +424,13 @@ mod tests {
             *r = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 500.0));
         }
         // A is flexible (no height), B and C want 100 and 300 of content.
-        assert!(fit_heights(tree, &[(T::B, 100.0), (T::C, 300.0)]));
+        assert!(fit_heights(tree, &[(T::B, 100.0), (T::C, 300.0)], 1.0));
         let want_low = TAB_BAR + 102.0 + GAP + TAB_BAR + 302.0;
         let Node::Vertical { fraction, .. } = tree[NodeIndex::root()] else { panic!() };
         assert!((fraction - (1.0 - (want_low + GAP / 2.0) / 1000.0)).abs() < 0.001, "{}", fraction);
         let Node::Vertical { fraction, .. } = tree[low] else { panic!() };
         assert!((fraction - (TAB_BAR + 102.0) / (TAB_BAR + 102.0 + TAB_BAR + 302.0)).abs() < 0.001);
         // Settled: nothing moves on the next frame.
-        assert!(!fit_heights(tree, &[(T::B, 100.0), (T::C, 300.0)]));
+        assert!(!fit_heights(tree, &[(T::B, 100.0), (T::C, 300.0)], 1.0));
     }
 }

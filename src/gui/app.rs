@@ -792,6 +792,10 @@ impl eframe::App for LapseApp {
                                     dispatch_ipc(cmd);
                                 },
                             );
+                            // A floating toast, so the page doesn't jump as a banner comes and goes.
+                            if let Some((msg, _)) = self.state.status_banner.take() {
+                                self.toasts.push(ToastKind::Success, msg);
+                            }
                         }
                         NavigationTab::About => {
                             render_about(&self.theme, &replay_hk_str, &record_hk_str, ui);

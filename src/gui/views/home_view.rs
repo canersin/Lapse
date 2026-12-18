@@ -364,7 +364,10 @@ pub(super) fn recent_section(ui: &mut egui::Ui, h: &mut Home<'_>) {
     let grid_spacing = 14.0_f32;
     let avail_w = ui.available_width();
     let columns = ((avail_w + grid_spacing) / (256.0 + grid_spacing)).floor().max(1.0) as usize;
-    let card_outer_width = ((avail_w - grid_spacing * (columns as f32 - 1.0)) / columns as f32).clamp(200.0, 560.0);
+    // A couple of pixels are kept back per card: the frame's border and rounding to
+    // whole pixels make each one a little wider than asked, and seven of them used to
+    // spill over the card's edge into the next one.
+    let card_outer_width = ((avail_w - grid_spacing * (columns as f32 - 1.0)) / columns as f32 - 3.0).clamp(160.0_f32.min(avail_w), 560.0);
     let max_recent = if h.recent_rows > 0 { columns * h.recent_rows } else { (columns * 2).max(6) };
 
     let recent_clips: Vec<_> = clips.iter().take(max_recent).cloned().collect();
