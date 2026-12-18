@@ -62,6 +62,12 @@ pub enum OverlayKind {
         /// Volume in 0.0..=2.0 (default 1.0).
         volume: f32,
     },
+    /// Hides what is under it (a name, the chat) behind a heavy blur.
+    Blur {
+        /// Fractions of the output width and height.
+        w: f32,
+        h: f32,
+    },
 }
 
 impl Overlay {
@@ -611,6 +617,7 @@ pub fn render_preview_overlays(
                 Rect::from_center_size(center, Vec2::new(w, h))
             }
             OverlayKind::Audio { .. } => unreachable!(),
+            OverlayKind::Blur { w, h } => Rect::from_center_size(center, Vec2::new((*w * output_rect.width()).max(16.0), (*h * output_rect.height()).max(16.0))),
         };
         visible_bboxes.push((i, bbox));
     }
@@ -655,6 +662,11 @@ pub fn render_preview_overlays(
                             }
                             OverlayKind::Image { scale, .. } | OverlayKind::Video { scale, .. } => {
                                 *scale = (*scale * factor).clamp(0.02, 1.0);
+                            }
+                            OverlayKind::Blur { w, h } => {
+                                // The corner follows the pointer; the center stays, so both sides grow.
+                                *w = (*w + 2.0 * delta.x / output_rect.width().max(1.0)).clamp(0.02, 1.0);
+                                *h = (*h + 2.0 * delta.y / output_rect.height().max(1.0)).clamp(0.02, 1.0);
                             }
                             OverlayKind::Audio { .. } => {}
                         }
@@ -909,6 +921,22 @@ pub fn render_preview_overlays(
                 bbox
             }
             OverlayKind::Audio { .. } => unreachable!(),
+            OverlayKind::Blur { w, h } => {
+                // The preview can't blur the video under it; a frosted, hatched box shows the area.
+                let bbox = Rect::from_center_size(center, Vec2::new((*w * output_rect.width()).max(16.0), (*h * output_rect.height()).max(16.0)));
+                painter.rect_filled(bbox, Rounding::same(3.0), Color32::from_rgba_unmultiplied(120, 120, 130, 215));
+                let mut x = bbox.left() - bbox.height();
+                while x < bbox.right() {
+                    let a = Pos2::new(x.max(bbox.left()), bbox.bottom() - (x.max(bbox.left()) - x));
+                    let to_x = (x + bbox.height()).min(bbox.right());
+                    painter.line_segment([a, Pos2::new(to_x, bbox.bottom() - (to_x - x))], Stroke::new(1.0_f32, Color32::from_white_alpha(60)));
+                    x += 8.0;
+                }
+                if bbox.width() > 60.0 && bbox.height() > 18.0 {
+                    painter.text(bbox.center(), egui::Align2::CENTER_CENTER, t("Blurred"), FontId::proportional(12.0), Color32::from_white_alpha(220));
+                }
+                bbox
+            }
         };
 
         if state.export.selected == Some(i) && !is_editing_this {
@@ -1009,6 +1037,16 @@ pub fn render_export_panel_overlays(ui: &mut egui::Ui, theme: &MonetTheme, state
             });
         }
 
+        if m3_small_button(ui, theme, t("Hide an area"))
+            .on_hover_text(t("Blurs a part of the picture, like a name or the chat."))
+            .clicked()
+        {
+            let start = state.current_time.as_secs_f64().min(state.trim_end.as_secs_f64());
+            let end = state.trim_end.as_secs_f64();
+            state.export.overlays.push(Overlay { kind: OverlayKind::Blur { w: 0.25, h: 0.12 }, x: 0.5, y: 0.5, start: state.trim_start.as_secs_f64().max(start.min(end - 0.1)), end });
+            state.export.selected = Some(state.export.overlays.len() - 1);
+        }
+
         if m3_small_button(ui, theme, t("Add sound")).clicked() {
             let exts = [
                 "mp3", "MP3", "wav", "WAV", "ogg", "OGG", "opus", "OPUS", "flac", "FLAC", "m4a", "M4A", "aac", "AAC",
@@ -1057,6 +1095,7 @@ pub fn render_export_panel_overlays(ui: &mut egui::Ui, theme: &MonetTheme, state
                     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("audio");
                     format!("{}: {}", t("Sound"), name)
                 }
+                OverlayKind::Blur { .. } => t("Blurred area").to_string(),
             };
             if m3_chip(ui, theme, &label, is_sel).clicked() {
                 state.export.selected = if is_sel { None } else { Some(i) };
@@ -1278,6 +1317,21 @@ pub fn render_export_panel_overlays(ui: &mut egui::Ui, theme: &MonetTheme, state
                                         ui.label(RichText::new(format!("{:.0}%", *volume * 100.0)).size(12.0).color(theme.on_surface_variant));
                                     });
                                     ui.end_row();
+                                }
+                                OverlayKind::Blur { w, h } => {
+                                    ui.add(egui::Label::new(
+                                        RichText::new(t("Blurred area")).size(12.5).strong().color(theme.on_surface_variant),
+                                    ));
+                                    ui.label(RichText::new(t("Drag it over what to hide; drag its corner to size it.")).size(12.0).color(theme.on_surface_variant));
+                                    ui.end_row();
+                                    for (label, v) in [(t("Width"), w), (t("Height"), h)] {
+                                        ui.add(egui::Label::new(RichText::new(label).size(12.5).strong().color(theme.on_surface_variant)));
+                                        let mut val = *v as f64;
+                                        if m3_slider(ui, theme, &mut val, 0.02..=1.0, 140.0, SliderOpts::default()).changed() {
+                                            *v = val as f32;
+                                        }
+                                        ui.end_row();
+                                    }
                                 }
                             }
 

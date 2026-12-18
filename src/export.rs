@@ -1278,6 +1278,24 @@ fn append_overlay_to_filter_graph(
             next_v
         }
         OverlayKind::Audio { .. } => cur_v.to_string(),
+        OverlayKind::Blur { w, h } => {
+            let s = (overlay.start - req_start).max(0.0);
+            let e = (overlay.end - req_start).max(0.0);
+            let even = |v: f32, max: u32| ((v.round() as u32).clamp(4, max.max(4)) / 2) * 2;
+            let bw = even(w * frame_w as f32, frame_w);
+            let bh = even(h * frame_h as f32, frame_h);
+            let x0 = ((overlay.x * frame_w as f32).round() as i64 - bw as i64 / 2).clamp(0, frame_w.saturating_sub(bw) as i64);
+            let y0 = ((overlay.y * frame_h as f32).round() as i64 - bh as i64 / 2).clamp(0, frame_h.saturating_sub(bh) as i64);
+            // As strong as the box allows (the color planes are half size).
+            let r = (bw.min(bh) / 5).clamp(2, 40);
+            let cr = (r / 2).max(1);
+            let next_v = format!("[v_ov{}]", i);
+            graph_parts.push(format!(
+                "{}split[ov_base{i}][ov_src{i}];[ov_src{i}]crop={}:{}:{}:{},boxblur=luma_radius={}:luma_power=3:chroma_radius={}:chroma_power=3[ov_b{i}];[ov_base{i}][ov_b{i}]overlay={}:{}:enable='between(t,{:.3},{:.3})'{}",
+                cur_v, bw, bh, x0, y0, r, cr, x0, y0, s, e, next_v, i = i
+            ));
+            next_v
+        }
     }
 }
 
@@ -1452,7 +1470,7 @@ pub fn build_args_with_overlays(
     args.push(req.input.to_string_lossy().to_string());
 
     let has_image_overlays = !matches!(req.preset, ExportPreset::Audio(_))
-        && overlays.iter().any(|o| matches!(o.kind, OverlayKind::Image { .. } | OverlayKind::Video { .. }));
+        && overlays.iter().any(|o| matches!(o.kind, OverlayKind::Image { .. } | OverlayKind::Video { .. } | OverlayKind::Blur { .. }));
 
     let mut overlay_input_map: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
     let mut next_input_idx = 1;
@@ -1517,7 +1535,7 @@ pub fn build_args_with_overlays(
                     overlay_input_map.insert(i, next_input_idx);
                     next_input_idx += 1;
                 }
-                OverlayKind::Text { .. } => {}
+                OverlayKind::Text { .. } | OverlayKind::Blur { .. } => {}
             }
         }
     }
@@ -1826,7 +1844,8 @@ fn start_with_effects(req: ExportRequest) -> ExportJob {
         let vaapi = !cfg!(windows) && encoder == H264Encoder::Vaapi;
         let (input, from, to) = (req.input.clone(), req.start, req.end);
         let first = run_job(out_len, middle.clone(), move |tmp| {
-            let mut args = crate::effects::effects_pass_args(&input, from, to, &fx, tracks, &codec, vaapi, tmp);
+            let (w, h) = probe_video_dimensions(&input);
+            let mut args = crate::effects::effects_pass_args(&input, from, to, &fx, tracks, w, h, probe_fps(&input), &codec, vaapi, tmp);
             if vaapi {
                 let at = args.iter().position(|a| a == "-ss").unwrap_or(0);
                 args.splice(at..at, ["-vaapi_device".to_string(), "/dev/dri/renderD128".to_string()]);
@@ -2486,7 +2505,7 @@ mod tests {
             .success();
         assert!(ok);
         // 2..14 with 5..9 cut out = 8 s, at 2x = 4 s.
-        let fx = crate::effects::Effects { cuts: vec![(5.0, 9.0)], speed: 2.0, blur: 1 };
+        let fx = crate::effects::Effects { cuts: vec![(5.0, 9.0)], speed: 2.0, blur: 1, ..Default::default() };
         for preset in [ExportPreset::Fast, ExportPreset::Discord, ExportPreset::Size(SizeTarget::DEFAULT)] {
             let out = dir.join(format!("fx-{}.mp4", preset.label()));
             let job = start(ExportRequest { effects: fx.clone(), input: input.clone(), start: 2.0, end: 14.0, preset, audio: AudioMix::default(), output: out.clone(), crop: None, overlays: Vec::new() });
@@ -2505,9 +2524,63 @@ mod tests {
             assert!(leftovers.is_empty(), "{:?}", leftovers);
             eprintln!("{:?}: {:.2}s", preset, d);
         }
+        // Everything at once: a slowed part, two other videos put in (one upright and
+        // silent, one with sound, one of them where a cut was), fades and color.
+        let upright = dir.join("upright.mp4");
+        let talking = dir.join("talking.mp4");
+        for (file, extra) in [(&upright, vec!["-f", "lavfi", "-i", "testsrc=size=720x1280:rate=30:duration=4"]), (&talking, vec!["-f", "lavfi", "-i", "smptebars=size=640x360:rate=25:duration=4", "-f", "lavfi", "-i", "sine=f=300:d=4:sample_rate=44100"])] {
+            let ok = crate::utils::ffmpeg_cmd().args(["-v", "error", "-y"]).args(&extra).args(["-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac"]).arg(file).status().unwrap().success();
+            assert!(ok);
+        }
+        let fx = crate::effects::Effects {
+            cuts: vec![(5.0, 9.0)],
+            slow: vec![crate::effects::SlowPart { from: 10.0, to: 12.0, factor: 0.5 }],
+            fade_in: 1.0,
+            fade_out: 1.0,
+            color: crate::effects::ColorAdjust { brightness: 0.1, contrast: 1.1, saturation: 1.3 },
+            inserts: vec![
+                crate::effects::Insert { at: 4.0, path: upright.clone(), from: 0.0, to: 3.0, has_audio: false },
+                crate::effects::Insert { at: 9.0, path: talking.clone(), from: 1.0, to: 3.0, has_audio: true },
+            ],
+            ..Default::default()
+        };
+        // 8 s kept + 2 s more for the slowed part + 3 + 2 s put in = 15 s.
+        assert!((crate::effects::output_duration(2.0, 14.0, &fx) - 15.0).abs() < 1e-6);
+        let out = dir.join("fx-all.mp4");
+        let job = start(ExportRequest { effects: fx, input: input.clone(), start: 2.0, end: 14.0, preset: ExportPreset::Precise, audio: AudioMix::default(), output: out.clone(), crop: None, overlays: Vec::new() });
+        let state = loop {
+            let s = job.state();
+            if !matches!(s, ExportState::Running { .. }) {
+                break s;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        };
+        assert!(matches!(state, ExportState::Done { .. }), "all effects: {:?}", state);
+        let d = crate::clip_index::probe_duration(&out);
+        assert!((d - 15.0).abs() < 0.3, "all effects duration {}", d);
+        assert_eq!(probe_video_dimensions(&out), (1280, 720));
+        eprintln!("all effects: {:.2}s", d);
+
+        // A blurred area on top of the effects.
+        let blurred = dir.join("fx-blur.mp4");
+        let hide = Overlay { kind: OverlayKind::Blur { w: 0.3, h: 0.2 }, x: 0.25, y: 0.25, start: 2.0, end: 14.0 };
+        let job = start(ExportRequest { effects: crate::effects::Effects { fade_in: 0.5, ..Default::default() }, input: input.clone(), start: 2.0, end: 14.0, preset: ExportPreset::Precise, audio: AudioMix::default(), output: blurred.clone(), crop: None, overlays: vec![hide] });
+        let state = loop {
+            let s = job.state();
+            if !matches!(s, ExportState::Running { .. }) {
+                break s;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        };
+        assert!(matches!(state, ExportState::Done { .. }), "blur: {:?}", state);
+        if let Ok(keep) = std::env::var("LAPSE_KEEP_FX") {
+            let _ = std::fs::copy(&blurred, std::path::Path::new(&keep).join("fx-blur.mp4"));
+            let _ = std::fs::copy(dir.join("fx-all.mp4"), std::path::Path::new(&keep).join("fx-all.mp4"));
+        }
+
         // Cancelled during the effects pass: nothing is left behind.
         let out = dir.join("fx-cancel.mp4");
-        let job = start(ExportRequest { effects: crate::effects::Effects { cuts: Vec::new(), speed: 0.5, blur: 2 }, input: input.clone(), start: 0.0, end: 20.0, preset: ExportPreset::Precise, audio: AudioMix::default(), output: out.clone(), crop: None, overlays: Vec::new() });
+        let job = start(ExportRequest { effects: crate::effects::Effects { cuts: Vec::new(), speed: 0.5, blur: 2, ..Default::default() }, input: input.clone(), start: 0.0, end: 20.0, preset: ExportPreset::Precise, audio: AudioMix::default(), output: out.clone(), crop: None, overlays: Vec::new() });
         std::thread::sleep(std::time::Duration::from_millis(600));
         assert!(job.is_running());
         job.cancel();

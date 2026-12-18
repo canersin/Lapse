@@ -8,6 +8,7 @@
 mod dock;
 pub mod engine;
 pub mod export_panel;
+mod history;
 mod fullscreen;
 pub mod mpv;
 pub mod overlays;
@@ -95,6 +96,11 @@ pub fn render_player(player_state: &mut Option<PlayerState>, theme: &MonetTheme,
         });
     }
 
+    // One undo step per finished edit.
+    let busy = ui.input(|i| i.pointer.any_down()) || ui.ctx().wants_keyboard_input();
+    let snap = history::Snap::of(state);
+    state.history.track(snap, busy);
+
     if let Some(target) = seek {
         state.request_seek(target);
     }
@@ -118,6 +124,19 @@ pub(super) fn handle_keys(ui: &egui::Ui, state: &mut PlayerState, seek: &mut Opt
         return;
     }
     let pressed = |k: Key| ui.input(|i| i.key_pressed(k));
+    let (command, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
+    if command && (pressed(Key::Y) || (shift && pressed(Key::Z))) {
+        let mut h = std::mem::take(&mut state.history);
+        h.redo(state);
+        state.history = h;
+        return;
+    }
+    if command && pressed(Key::Z) {
+        let mut h = std::mem::take(&mut state.history);
+        h.undo(state);
+        state.history = h;
+        return;
+    }
     let frame = state.frame_duration();
     let back = |s: &PlayerState, secs: u64| s.current_time.saturating_sub(Duration::from_secs(secs));
     let fwd = |s: &PlayerState, secs: u64| (s.current_time + Duration::from_secs(secs)).min(s.duration);
@@ -240,6 +259,28 @@ fn header(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState, save_p
             ui.add_space(12.0);
             if m3_small_button(ui, theme, t("Show in folder")).clicked() {
                 let _ = open::that(state.video_path.parent().unwrap_or(&state.video_path));
+            }
+            if m3_small_button(ui, theme, t("Save frame"))
+                .on_hover_text(t("Saves the picture at the playhead as a PNG next to the clip."))
+                .clicked()
+            {
+                save_frame(&state.video_path, state.current_time);
+            }
+            if let Some(msg) = frame_message() {
+                ui.label(RichText::new(msg).size(12.0).color(theme.primary));
+                ui.ctx().request_repaint_after(Duration::from_millis(500));
+            }
+            ui.add_space(8.0);
+            let (can_redo, can_undo) = (state.history.can_redo(), state.history.can_undo());
+            if ui.add_enabled_ui(can_redo, |ui| m3_small_button(ui, theme, t("Redo"))).inner.on_hover_text("Ctrl+Y").clicked() {
+                let mut h = std::mem::take(&mut state.history);
+                h.redo(state);
+                state.history = h;
+            }
+            if ui.add_enabled_ui(can_undo, |ui| m3_small_button(ui, theme, t("Undo"))).inner.on_hover_text("Ctrl+Z").clicked() {
+                let mut h = std::mem::take(&mut state.history);
+                h.undo(state);
+                state.history = h;
             }
         });
     });
@@ -620,4 +661,34 @@ pub(super) fn selection(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut Playe
             });
         });
     seek
+}
+
+/// The last "Save frame" result, shown for a few seconds.
+static FRAME_RESULT: std::sync::Mutex<Option<(String, std::time::Instant)>> = std::sync::Mutex::new(None);
+
+fn frame_message() -> Option<String> {
+    let guard = FRAME_RESULT.lock().unwrap_or_else(|e| e.into_inner());
+    guard.as_ref().filter(|(_, at)| at.elapsed() < Duration::from_secs(5)).map(|(m, _)| m.clone())
+}
+
+/// Writes the frame at `at` as `<clip>_frame_<m-ss.s>.png` next to the clip, in the background.
+fn save_frame(video: &std::path::Path, at: Duration) {
+    let secs = at.as_secs_f64();
+    let stem = video.file_stem().unwrap_or_default().to_string_lossy().to_string();
+    let name = format!("{}_frame_{}-{:04.1}.png", stem, (secs as u64) / 60, secs % 60.0);
+    let out = video.with_file_name(&name);
+    let video = video.to_path_buf();
+    std::thread::spawn(move || {
+        let ok = crate::utils::ffmpeg_cmd()
+            .args(["-v", "error", "-y", "-ss", &format!("{:.3}", secs), "-i"])
+            .arg(&video)
+            .args(["-frames:v", "1", "-update", "1"])
+            .arg(&out)
+            .stdin(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+            && out.exists();
+        let msg = if ok { format!("{} {}", t("Saved"), name) } else { t("Couldn't save the frame").to_string() };
+        *FRAME_RESULT.lock().unwrap_or_else(|e| e.into_inner()) = Some((msg, std::time::Instant::now()));
+    });
 }

@@ -379,8 +379,40 @@ pub fn render_timeline_sized(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut 
     let painter = ui.painter();
 
     let dur = state.duration.as_secs_f32().max(0.1);
-    let x_of = |secs: f32| strip.left() + (secs / dur).clamp(0.0, 1.0) * strip.width();
-    let secs_of = |x: f32| ((x - strip.left()) / strip.width()).clamp(0.0, 1.0) * dur;
+    // The part of the clip shown: the wheel zooms around the pointer, Shift+wheel (or a
+    // sideways scroll) slides along, and playback keeps the playhead in view.
+    let view_id = egui::Id::new(("timeline_view", state.video_path.clone()));
+    let (mut v0, mut v1): (f32, f32) = ui.data(|d| d.get_temp(view_id)).unwrap_or((0.0, dur));
+    if resp.hovered() {
+        let (scroll, shift) = ui.input(|i| (i.raw_scroll_delta, i.modifiers.shift));
+        let span = v1 - v0;
+        let (zoom, pan) = if shift { (0.0, scroll.y + scroll.x) } else { (scroll.y, scroll.x) };
+        if zoom != 0.0 {
+            let at = ui.input(|i| i.pointer.hover_pos()).map_or(0.5, |p| ((p.x - strip.left()) / strip.width()).clamp(0.0, 1.0));
+            let anchor = v0 + at * span;
+            let new_span = (span * (-zoom * 0.0025).exp()).clamp(dur.min(1.0), dur);
+            v0 = anchor - at * new_span;
+            v1 = v0 + new_span;
+        }
+        if pan != 0.0 {
+            let shift_by = -pan / strip.width() * (v1 - v0);
+            v0 += shift_by;
+            v1 += shift_by;
+        }
+    }
+    let span = (v1 - v0).clamp(dur.min(1.0), dur);
+    v0 = v0.clamp(0.0, dur - span);
+    v1 = v0 + span;
+    let now = state.current_time.as_secs_f32();
+    if state.is_playing && (now < v0 || now > v1) {
+        v0 = (now - span * 0.1).clamp(0.0, dur - span);
+        v1 = v0 + span;
+    }
+    let zoomed = span < dur - 0.01;
+    ui.data_mut(|d| d.insert_temp(view_id, (v0, v1)));
+    let x_of = |secs: f32| strip.left() + ((secs - v0) / span).clamp(0.0, 1.0) * strip.width();
+    let secs_of = |x: f32| v0 + ((x - strip.left()) / strip.width()).clamp(0.0, 1.0) * span;
+    let shown = |secs: f32| secs >= v0 - 0.001 && secs <= v1 + 0.001;
 
     // Filmstrip, or a plain track while frames are still being extracted.
     let rounding = Rounding::same(8.0);
@@ -392,7 +424,8 @@ pub fn render_timeline_sized(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut 
     let tiles = ((strip.width() / (strip.height() * aspect)).ceil() as usize).max(1);
     let tile_w = strip.width() / tiles as f32;
     for i in 0..tiles {
-        let index = ((i as f32 + 0.5) / tiles as f32 * FRAMES as f32) as usize;
+        let at = v0 + (i as f32 + 0.5) / tiles as f32 * span;
+        let index = (at / dur * FRAMES as f32) as usize;
         if let Some(Some(path)) = frames.get(index.min(FRAMES - 1)) {
             let tile = Rect::from_min_size(strip.min + Vec2::new(i as f32 * tile_w, 0.0), Vec2::new(tile_w + 0.5, strip.height()));
             // Crop to the tile's aspect so it fills without stretching.
@@ -409,9 +442,10 @@ pub fn render_timeline_sized(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut 
         let max_h = strip.height() * 0.55;
         let shade = Rect::from_min_max(Pos2::new(strip.left(), strip.bottom() - max_h - 2.0), strip.max);
         painter.rect_filled(shade, Rounding { nw: 0.0, ne: 0.0, sw: 8.0, se: 8.0 }, Color32::from_black_alpha(70));
+        let peak_at = |secs: f32| ((secs / dur) * peaks.len() as f32) as usize;
         for b in 0..bars {
-            let from = b * peaks.len() / bars;
-            let to = ((b + 1) * peaks.len() / bars).max(from + 1).min(peaks.len());
+            let from = peak_at(v0 + b as f32 / bars as f32 * span).min(peaks.len() - 1);
+            let to = peak_at(v0 + (b + 1) as f32 / bars as f32 * span).max(from + 1).min(peaks.len());
             let level = peaks[from..to].iter().cloned().fold(0.0, f32::max);
             let h = (level * max_h).max(1.0);
             let x = strip.left() + b as f32 * bar_w;
@@ -440,8 +474,34 @@ pub fn render_timeline_sized(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut 
         painter.rect_stroke(r, 0.0, Stroke::new(1.0_f32, theme.error));
     }
 
-    let x_in = x_of(state.trim_start.as_secs_f32());
-    let x_out = x_of(state.trim_end.as_secs_f32());
+    // Slowed parts: a blue band along the top with the factor.
+    for part in &state.export.effects.slow {
+        let r = Rect::from_x_y_ranges(x_of(part.from as f32)..=x_of(part.to as f32), strip.top()..=strip.top() + 14.0);
+        if r.width() < 1.0 {
+            continue;
+        }
+        painter.rect_filled(r, Rounding { nw: 4.0, ne: 4.0, sw: 0.0, se: 0.0 }, theme.tertiary.gamma_multiply(0.85));
+        if r.width() > 30.0 {
+            painter.text(r.center(), Align2::CENTER_CENTER, format!("{}×", part.factor), FontId::proportional(10.0), theme.on_tertiary);
+        }
+    }
+    // Videos put in: a bar at their place with a film badge.
+    for ins in &state.export.effects.inserts {
+        let t_at = ins.at as f32;
+        if !shown(t_at) {
+            continue;
+        }
+        let x = x_of(t_at);
+        painter.line_segment([Pos2::new(x, strip.top() - 2.0), Pos2::new(x, strip.bottom() + 2.0)], Stroke::new(3.0_f32, theme.secondary));
+        let badge = Rect::from_center_size(Pos2::new(x, strip.top() + 11.0), Vec2::new(26.0, 18.0));
+        painter.rect_filled(badge, Rounding::same(4.0), theme.secondary);
+        draw_vector_icon(&painter, badge.center(), 12.0, IconKind::Video, theme.on_secondary);
+    }
+
+    // Handles outside the zoomed view are parked off the strip, so they can't be grabbed.
+    let park = |secs: f32, side: f32| if shown(secs) { x_of(secs) } else { side };
+    let x_in = park(state.trim_start.as_secs_f32(), if state.trim_start.as_secs_f32() < v0 { strip.left() - 40.0 } else { strip.right() + 40.0 });
+    let x_out = park(state.trim_end.as_secs_f32(), if state.trim_end.as_secs_f32() < v0 { strip.left() - 40.0 } else { strip.right() + 40.0 });
 
     // Dim everything outside the selection.
     let dim = Color32::from_black_alpha(150);
@@ -492,11 +552,14 @@ pub fn render_timeline_sized(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut 
     }
 
     // Selection frame.
-    let sel = Rect::from_min_max(Pos2::new(x_in, strip.top()), Pos2::new(x_out, strip.bottom()));
+    let sel = Rect::from_min_max(Pos2::new(x_in.max(strip.left() - 2.0), strip.top()), Pos2::new(x_out.min(strip.right() + 2.0), strip.bottom()));
     painter.rect_stroke(sel, Rounding::same(6.0), Stroke::new(2.5_f32, theme.primary));
 
     // Handles grow a bit when hovered or dragged.
     for (x, target) in [(x_in, TimelineDragTarget::MarkIn), (x_out, TimelineDragTarget::MarkOut)] {
+        if x < strip.left() - 1.0 || x > strip.right() + 1.0 {
+            continue;
+        }
         let active = state.active_drag == Some(target) || near(x);
         let t = ease_out(ui.ctx().animate_bool_with_time(ui.id().with(("handle", target as u8)), active, FAST));
         let w = 8.0 + 4.0 * t;
@@ -516,6 +579,9 @@ pub fn render_timeline_sized(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut 
     // Markers: your own (hotkey) as solid pins, found highlights as hollow ones,
     // kills as a crosshair badge at the top of the strip.
     for (m, source) in all_marks(state) {
+        if !shown(m as f32) {
+            continue;
+        }
         let x = x_of(m as f32);
         let color = source.color(theme);
         painter.line_segment([Pos2::new(x, strip.top()), Pos2::new(x, strip.bottom())], Stroke::new(1.5_f32, color.gamma_multiply(0.8)));
@@ -536,7 +602,7 @@ pub fn render_timeline_sized(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut 
     }
 
     // Playhead.
-    let x_now = x_of(state.current_time.as_secs_f32());
+    let x_now = if shown(now) { x_of(now) } else { -1000.0 };
     let playhead_bottom = if num_overlays > 0 {
         strip.bottom() + 24.0 + num_overlays as f32 * (lane_h + lane_gap)
     } else {
@@ -562,22 +628,35 @@ pub fn render_timeline_sized(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut 
     }
 
     // Second ruler.
-    let step = [1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0]
+    let step = [0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0]
         .into_iter()
-        .find(|s| strip.width() / (dur / s) >= 60.0)
+        .find(|s| strip.width() / (span / s) >= 60.0)
         .unwrap_or(600.0);
-    let mut ruler_t = 0.0;
-    while ruler_t <= dur + 0.001 {
+    let mut ruler_t = (v0 / step).ceil() * step;
+    while ruler_t <= v1 + 0.001 {
         let x = x_of(ruler_t);
         painter.line_segment([Pos2::new(x, strip.bottom() + 5.0), Pos2::new(x, strip.bottom() + 9.0)], Stroke::new(1.0_f32, theme.outline));
         painter.text(
             Pos2::new(x, strip.bottom() + 11.0),
             Align2::CENTER_TOP,
-            format!("{}:{:02}", (ruler_t as u32) / 60, (ruler_t as u32) % 60),
+            if step < 1.0 { format!("{}:{:04.1}", (ruler_t as u32) / 60, ruler_t % 60.0) } else { format!("{}:{:02}", (ruler_t as u32) / 60, (ruler_t as u32) % 60) },
             FontId::proportional(10.0),
             theme.outline,
         );
         ruler_t += step;
+    }
+
+    // While zoomed: how far, and a button back to the whole clip.
+    if zoomed {
+        let label = format!("{:.1}×  {}", dur / span, t("Show all"));
+        let galley = painter.layout_no_wrap(label, FontId::proportional(11.0), theme.on_primary_container);
+        let chip = Rect::from_min_size(Pos2::new(strip.right() - galley.size().x - 14.0, strip.top() + 4.0), galley.size() + Vec2::new(12.0, 6.0));
+        let chip_resp = ui.interact(chip, ui.id().with("timeline_fit"), Sense::click());
+        painter.rect_filled(chip, Rounding::same(chip.height() / 2.0), if chip_resp.hovered() { theme.primary } else { theme.primary_container });
+        painter.galley(chip.min + Vec2::new(6.0, 3.0), galley, theme.on_primary_container);
+        if chip_resp.clicked() {
+            ui.data_mut(|d| d.insert_temp(view_id, (0.0_f32, dur)));
+        }
     }
 
     // Overlay lanes under the filmstrip and ruler
@@ -626,6 +705,7 @@ pub fn render_timeline_sized(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut 
                 OverlayKind::Image { path, .. } | OverlayKind::Video { path, .. } | OverlayKind::Audio { path, .. } => {
                     path.file_name().and_then(|n| n.to_str()).unwrap_or("media").to_string()
                 }
+                OverlayKind::Blur { .. } => t("Blurred area").to_string(),
             };
             if band_rect.width() > 32.0 {
                 let galley = painter.layout_no_wrap(label_text, FontId::proportional(10.0), fg);
@@ -656,7 +736,7 @@ pub fn render_timeline_sized(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut 
                 state.export.selected = Some(i);
             }
             if body_resp.dragged() {
-                let dt = (body_resp.drag_delta().x / strip.width()) as f64 * dur_f64;
+                let dt = (body_resp.drag_delta().x / strip.width()) as f64 * span as f64;
                 let len = overlay.end - overlay.start;
                 overlay.start = (overlay.start + dt).clamp(0.0, (dur_f64 - len).max(0.0));
                 overlay.end = overlay.start + len;
@@ -674,7 +754,7 @@ pub fn render_timeline_sized(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut 
                 state.export.selected = Some(i);
             }
             if left_resp.dragged() {
-                let dt = (left_resp.drag_delta().x / strip.width()) as f64 * dur_f64;
+                let dt = (left_resp.drag_delta().x / strip.width()) as f64 * span as f64;
                 overlay.start = (overlay.start + dt).clamp(0.0, overlay.end - 0.05);
                 state.export.selected = Some(i);
                 seek = Some(Duration::from_secs_f64(overlay.start));
@@ -690,7 +770,7 @@ pub fn render_timeline_sized(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut 
                 state.export.selected = Some(i);
             }
             if right_resp.dragged() {
-                let dt = (right_resp.drag_delta().x / strip.width()) as f64 * dur_f64;
+                let dt = (right_resp.drag_delta().x / strip.width()) as f64 * span as f64;
                 overlay.end = (overlay.end + dt).clamp(overlay.start + 0.05, dur_f64);
                 state.export.selected = Some(i);
                 seek = Some(Duration::from_secs_f64(overlay.end));

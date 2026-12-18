@@ -545,7 +545,7 @@ mod tests {
         assert!(parse_edits(&s(&["a.mp4", "--speed", "9"])).is_err());
         assert!(parse_edits(&s(&["a.mp4", "--cut", "5-3"])).is_err());
         let (_, e) = parse_edits(&s(&["a.mp4", "--speed", "2x", "--cut", "3-5.5", "--blur", "light"])).unwrap();
-        assert_eq!(e.effects, crate::effects::Effects { cuts: vec![(3.0, 5.5)], speed: 2.0, blur: 1 });
+        assert_eq!(e.effects, crate::effects::Effects { cuts: vec![(3.0, 5.5)], speed: 2.0, blur: 1, ..Default::default() });
         assert!(e.any());
     }
 

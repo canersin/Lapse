@@ -302,11 +302,14 @@ fn effects_body(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) 
         }
     }
 
-    // 5. Result length + reset
-    let speed_val = state.export.effects.speed;
-    let blur_val = state.export.effects.blur;
-    let cuts_empty = state.export.effects.cuts.is_empty();
-    if speed_val != 1.0 || blur_val > 0 || !cuts_empty {
+    slow_motion_body(ui, theme, state);
+    inserts_body(ui, theme, state);
+    fades_and_color_body(ui, theme, state);
+
+    preview_result(ui, theme, state);
+
+    // Result length + reset
+    if !state.export.effects.is_plain() {
         let start = state.trim_start.as_secs_f64();
         let end = state.trim_end.as_secs_f64();
         let out_dur = crate::effects::output_duration(start, end, &state.export.effects);
@@ -322,6 +325,227 @@ fn effects_body(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) 
         if m3_small_button(ui, theme, t("Reset effects")).clicked() {
             state.export.effects = crate::effects::Effects::default();
         }
+    }
+}
+
+/// The player shows the clip as recorded; this renders the edit (videos put in, slow
+/// motion, fades) quickly and opens it in the system's video player.
+static PREVIEW: std::sync::Mutex<Option<(export::ExportJob, PathBuf)>> = std::sync::Mutex::new(None);
+
+fn preview_result(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) {
+    let fx = &state.export.effects;
+    if fx.inserts.is_empty() && fx.slow.is_empty() && fx.fade_in == 0.0 && fx.fade_out == 0.0 && fx.color.is_neutral() && fx.cuts.is_empty() {
+        return;
+    }
+    ui.add_space(4.0);
+    let mut slot = PREVIEW.lock().unwrap_or_else(|e| e.into_inner());
+    let running = match slot.as_ref().map(|(job, path)| (job.state(), path.clone())) {
+        Some((export::ExportState::Running { fraction, .. }, _)) => {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(format!("{} {:.0}%", t("Making the preview…"), fraction * 100.0)).size(12.5).color(theme.primary));
+                if m3_small_button(ui, theme, t("Cancel")).clicked() {
+                    if let Some((job, _)) = slot.as_ref() {
+                        job.cancel();
+                    }
+                }
+            });
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+            true
+        }
+        Some((export::ExportState::Done { .. }, path)) => {
+            let _ = open::that(&path);
+            *slot = None;
+            false
+        }
+        Some((export::ExportState::Failed(e), _)) => {
+            ui.label(egui::RichText::new(format!("{} {}", t("The preview failed:"), e)).size(12.0).color(theme.error));
+            false
+        }
+        _ => false,
+    };
+    if !running
+        && m3_small_button(ui, theme, t("Preview the result"))
+            .on_hover_text(t("The player shows the clip as recorded. This makes a quick copy with every change and plays it."))
+            .clicked()
+    {
+        let dir = std::env::temp_dir().join("lapse-preview");
+        let _ = std::fs::create_dir_all(&dir);
+        let output = dir.join("preview.mp4");
+        let req = ExportRequest {
+            effects: state.export.effects.clone(),
+            input: state.video_path.clone(),
+            start: state.trim_start.as_secs_f64(),
+            end: state.trim_end.as_secs_f64(),
+            preset: ExportPreset::Web,
+            audio: state.export.audio.clone(),
+            output: output.clone(),
+            crop: state.export.crop,
+            overlays: state.export.overlays.clone(),
+        };
+        state.pause();
+        *slot = Some((export::start(req), output));
+    }
+}
+
+fn section_label(ui: &mut egui::Ui, theme: &MonetTheme, text: &str) {
+    ui.add_space(4.0);
+    ui.label(egui::RichText::new(text).size(12.5).color(theme.on_surface_variant));
+}
+
+fn time_label(ui: &mut egui::Ui, theme: &MonetTheme, text: String) {
+    ui.label(egui::RichText::new(text).size(12.5).color(theme.on_surface));
+}
+
+fn secs(t: f64) -> String {
+    format_time(std::time::Duration::from_secs_f64(t.max(0.0)))
+}
+
+/// Slow motion for a part only (a kill, a jump), the rest keeps its speed.
+fn slow_motion_body(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) {
+    section_label(ui, theme, t("Slow motion"));
+    let from_id = egui::Id::new("fx_slow_from");
+    let factor_id = egui::Id::new("fx_slow_factor");
+    let mut factor: f32 = ui.data(|d| d.get_temp(factor_id)).unwrap_or(0.5);
+    segmented(ui, theme, "fx_slow_factor", &mut factor, &[(0.25, "0.25×"), (0.5, "0.5×"), (0.75, "0.75×")], 60.0);
+    ui.data_mut(|d| d.insert_temp(factor_id, factor));
+    let now = state.current_time.as_secs_f64();
+    ui.horizontal_wrapped(|ui| match ui.data(|d| d.get_temp::<f64>(from_id)) {
+        Some(from) => {
+            if m3_small_button(ui, theme, t("End slow motion here")).clicked() {
+                let (a, b) = if from <= now { (from, now) } else { (now, from) };
+                if b - a >= 0.1 {
+                    state.export.effects.slow.push(crate::effects::SlowPart { from: a, to: b, factor });
+                }
+                ui.data_mut(|d| d.remove::<f64>(from_id));
+            }
+            if m3_small_button(ui, theme, t("Cancel")).clicked() {
+                ui.data_mut(|d| d.remove::<f64>(from_id));
+            }
+            time_label(ui, theme, format!("{} {}", t("from"), secs(from)));
+        }
+        None => {
+            if m3_small_button(ui, theme, t("Start slow motion here"))
+                .on_hover_text(t("Go to where the moment starts, press this, then go to where it ends."))
+                .clicked()
+            {
+                ui.data_mut(|d| d.insert_temp(from_id, now));
+            }
+        }
+    });
+    let mut remove = None;
+    for (i, part) in state.export.effects.slow.iter().enumerate() {
+        ui.horizontal(|ui| {
+            time_label(ui, theme, format!("{} – {}   {}×", secs(part.from), secs(part.to), part.factor));
+            if m3_small_button(ui, theme, "×").clicked() {
+                remove = Some(i);
+            }
+        });
+    }
+    if let Some(i) = remove {
+        state.export.effects.slow.remove(i);
+    }
+}
+
+/// Other videos put in between, like on a timeline: each at a moment of the clip,
+/// with its own start and end.
+fn inserts_body(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) {
+    section_label(ui, theme, t("Put a video in"));
+    let now = state.current_time.as_secs_f64();
+    if let Some(path) = crate::gui::file_pick::take("trimmer_insert_video") {
+        let len = crate::clip_index::probe_duration(&path);
+        if len >= 0.1 {
+            let has_audio = crate::export::audio_stream_count(&path) > 0;
+            state.export.effects.inserts.push(crate::effects::Insert { at: now, path, from: 0.0, to: len, has_audio });
+        }
+    }
+    if m3_small_button(ui, theme, t("Insert a video at the playhead…"))
+        .on_hover_text(t("The clip stops here, the other video plays, then the clip goes on. Cut parts out around it to replace them."))
+        .clicked()
+    {
+        let exts = ["mp4", "MP4", "webm", "WEBM", "mov", "MOV", "mkv", "MKV"];
+        crate::gui::file_pick::open(ui.ctx(), "trimmer_insert_video", move || {
+            rfd::FileDialog::new().set_title(t("Choose a video to put in")).add_filter(t("Videos"), &exts).pick_file()
+        });
+    }
+    let mut remove = None;
+    let mut seek_to = None;
+    for (i, ins) in state.export.effects.inserts.iter_mut().enumerate() {
+        // The source length, read once per file.
+        let len_id = egui::Id::new(("insert_len", ins.path.clone()));
+        let len: f64 = ui.data(|d| d.get_temp(len_id)).unwrap_or_else(|| {
+            let l = crate::clip_index::probe_duration(&ins.path);
+            ui.data_mut(|d| d.insert_temp(len_id, l));
+            l
+        });
+        egui::Frame::none()
+            .fill(theme.surface_container_high)
+            .rounding(M3Shapes::SMALL)
+            .inner_margin(Margin::same(8.0))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    draw_film(ui, theme);
+                    let name = ins.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    ui.label(egui::RichText::new(name).size(12.5).strong().color(theme.on_surface));
+                    if m3_small_button(ui, theme, "×").clicked() {
+                        remove = Some(i);
+                    }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    time_label(ui, theme, format!("{} {}", t("at"), secs(ins.at)));
+                    if m3_small_button(ui, theme, t("Move to playhead")).clicked() {
+                        ins.at = now;
+                    }
+                    if m3_small_button(ui, theme, t("Go there")).clicked() {
+                        seek_to = Some(ins.at);
+                    }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(egui::RichText::new(t("Use from")).size(12.0).color(theme.on_surface_variant));
+                    let hi = (ins.to - 0.1).max(0.0);
+                    ui.add(egui::DragValue::new(&mut ins.from).clamp_range(0.0..=hi).speed(0.05).suffix(" s").max_decimals(1));
+                    ui.label(egui::RichText::new(t("to")).size(12.0).color(theme.on_surface_variant));
+                    let lo = ins.from + 0.1;
+                    ui.add(egui::DragValue::new(&mut ins.to).clamp_range(lo..=len.max(lo)).speed(0.05).suffix(" s").max_decimals(1));
+                    time_label(ui, theme, format!("({})", secs(ins.to - ins.from)));
+                });
+            });
+    }
+    if let Some(i) = remove {
+        state.export.effects.inserts.remove(i);
+    }
+    if let Some(t) = seek_to {
+        state.request_seek(std::time::Duration::from_secs_f64(t));
+    }
+}
+
+fn draw_film(ui: &mut egui::Ui, theme: &MonetTheme) {
+    let (r, _) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
+    draw_vector_icon(ui.painter(), r.center(), 14.0, IconKind::Video, theme.primary);
+}
+
+fn fades_and_color_body(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) {
+    let fx = &mut state.export.effects;
+    let fades: &[(f32, &str)] = &[(0.0, t("Off")), (0.5, "0.5 s"), (1.0, "1 s"), (2.0, "2 s")];
+    section_label(ui, theme, t("Fade in (from black, sound rises)"));
+    segmented(ui, theme, "fx_fade_in", &mut fx.fade_in, fades, 56.0);
+    section_label(ui, theme, t("Fade out (to black, sound falls)"));
+    segmented(ui, theme, "fx_fade_out", &mut fx.fade_out, fades, 56.0);
+
+    section_label(ui, theme, t("Color"));
+    let c = &mut fx.color;
+    egui::Grid::new("fx_color_grid").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
+        ui.label(egui::RichText::new(t("Brightness")).size(12.0).color(theme.on_surface));
+        ui.add(egui::Slider::new(&mut c.brightness, -0.3..=0.3).show_value(false));
+        ui.end_row();
+        ui.label(egui::RichText::new(t("Contrast")).size(12.0).color(theme.on_surface));
+        ui.add(egui::Slider::new(&mut c.contrast, 0.5..=1.5).show_value(false));
+        ui.end_row();
+        ui.label(egui::RichText::new(t("Saturation")).size(12.0).color(theme.on_surface));
+        ui.add(egui::Slider::new(&mut c.saturation, 0.0..=2.0).show_value(false));
+        ui.end_row();
+    });
+    if !c.is_neutral() && m3_small_button(ui, theme, t("Reset color")).clicked() {
+        *c = crate::effects::ColorAdjust::default();
     }
 }
 

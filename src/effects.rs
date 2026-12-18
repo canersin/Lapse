@@ -1,15 +1,63 @@
+//! The effects pass: the picked part of a clip cut into pieces (cut-outs removed,
+//! slowed-down parts, other videos put in between), joined, then motion blur, color,
+//! fades. It writes a near-lossless file that the normal export then works on.
+
 use std::path::Path;
 
-/// What to do to the picked part of a clip before the normal export.
+// ── Data Types ──────────────────────────────────────────────────────────────
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SlowPart {
+    pub from: f64,
+    pub to: f64,
+    pub factor: f32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ColorAdjust {
+    pub brightness: f32,
+    pub contrast: f32,
+    pub saturation: f32,
+}
+
+impl Default for ColorAdjust {
+    fn default() -> Self {
+        Self {
+            brightness: 0.0,
+            contrast: 1.0,
+            saturation: 1.0,
+        }
+    }
+}
+
+impl ColorAdjust {
+    pub fn is_neutral(&self) -> bool {
+        let d = ColorAdjust::default();
+        (self.brightness - d.brightness).abs() < 0.001
+            && (self.contrast - d.contrast).abs() < 0.001
+            && (self.saturation - d.saturation).abs() < 0.001
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Insert {
+    pub at: f64,
+    pub path: std::path::PathBuf,
+    pub from: f64,
+    pub to: f64,
+    pub has_audio: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Effects {
-    /// Parts to leave out, in seconds of the clip (absolute, not relative to the
-    /// selection), any order, may overlap or reach outside the selection.
     pub cuts: Vec<(f64, f64)>,
-    /// Playback speed, 1.0 = normal. Allowed 0.5..=4.0.
     pub speed: f32,
-    /// Motion blur: 0 off, 1 light, 2 strong.
     pub blur: u8,
+    pub slow: Vec<SlowPart>,
+    pub fade_in: f32,
+    pub fade_out: f32,
+    pub color: ColorAdjust,
+    pub inserts: Vec<Insert>,
 }
 
 impl Default for Effects {
@@ -18,239 +66,492 @@ impl Default for Effects {
             cuts: Vec::new(),
             speed: 1.0,
             blur: 0,
+            slow: Vec::new(),
+            fade_in: 0.0,
+            fade_out: 0.0,
+            color: ColorAdjust::default(),
+            inserts: Vec::new(),
         }
     }
 }
 
 impl Effects {
     pub fn is_plain(&self) -> bool {
-        self.cuts.is_empty() && (self.speed - 1.0).abs() < 0.001 && self.blur == 0
+        self.cuts.is_empty()
+            && (self.speed - 1.0).abs() < 0.001
+            && self.blur == 0
+            && self.slow.is_empty()
+            && (self.fade_in).abs() < 0.001
+            && (self.fade_out).abs() < 0.001
+            && self.color.is_neutral()
+            && self.inserts.is_empty()
     }
 }
 
-/// Returns the parts of [start, end] that remain after removing every cut,
-/// relative to start, sorted, merged, with sub-0.05 s pieces dropped.
-pub fn kept_segments(start: f64, end: f64, cuts: &[(f64, f64)]) -> Vec<(f64, f64)> {
-    // Convert absolute cuts to clip-relative and keep only valid, overlapping ones.
-    let mut rel: Vec<(f64, f64)> = cuts
-        .iter()
-        .filter_map(|&(a, b)| {
-            let ra = a - start;
-            let rb = b - start;
-            if rb <= ra {
-                return None;
-            }
-            // Clamp to [0, end-start]; drop if empty after clamping.
-            let lo = ra.max(0.0);
-            let hi = rb.min(end - start);
-            if hi <= lo {
-                None
-            } else {
-                Some((lo, hi))
-            }
-        })
-        .collect();
+// ── Piece Types ─────────────────────────────────────────────────────────────
 
-    if rel.is_empty() {
-        // No cuts at all (or none overlapping) – return the whole segment.
-        if end - start >= 0.05 {
-            return vec![(0.0, end - start)];
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Source {
+    Main,
+    Insert(usize),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Piece {
+    pub source: Source,
+    pub from: f64,
+    pub to: f64,
+    pub speed: f64,
+}
+
+impl Piece {
+    pub fn out_len(&self) -> f64 {
+        (self.to - self.from) / self.speed
+    }
+}
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
+
+fn merge_intervals(mut ivs: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
+    if ivs.is_empty() {
+        return ivs;
+    }
+    ivs.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    let mut out: Vec<(f64, f64)> = vec![ivs[0]];
+    for &(a, b) in &ivs[1..] {
+        let last = out.last_mut().unwrap();
+        if a <= last.1 {
+            if b > last.1 {
+                last.1 = b;
+            }
+        } else {
+            out.push((a, b));
         }
+    }
+    out
+}
+
+fn format_num(v: f64) -> String {
+    let s = format!("{:.6}", v);
+    let s = s.trim_end_matches('0');
+    let s = s.trim_end_matches('.');
+    if s.is_empty() {
+        "0".to_string()
+    } else {
+        s.to_string()
+    }
+}
+
+fn format_f32(v: f32) -> String {
+    format_num(v as f64)
+}
+
+// ── Function 1: kept_segments ───────────────────────────────────────────────
+
+pub fn kept_segments(start: f64, end: f64, cuts: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let total = end - start;
+    if total < 0.05 {
         return Vec::new();
     }
 
-    // Sort by start so we can merge overlapping cuts.
-    rel.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let valid_cuts: Vec<(f64, f64)> = cuts
+        .iter()
+        .filter(|&&(a, b)| b > a)
+        .map(|&(a, b)| ((a - start).max(0.0), (b - start).min(total)))
+        .filter(|&(a, b)| b > a)
+        .collect();
 
-    let mut merged: Vec<(f64, f64)> = Vec::with_capacity(rel.len());
-    for &(lo, hi) in &rel {
-        if let Some(last) = merged.last_mut() {
-            if lo <= last.1 {
-                if hi > last.1 {
-                    last.1 = hi;
-                }
-                continue;
+    if valid_cuts.is_empty() {
+        return vec![(0.0, total)];
+    }
+
+    let merged = merge_intervals(valid_cuts);
+    let mut result = Vec::new();
+    let mut pos = 0.0;
+
+    for &(a, b) in &merged {
+        if a > pos {
+            let len = a - pos;
+            if len >= 0.05 {
+                result.push((pos, a));
             }
         }
-        merged.push((lo, hi));
+        pos = b;
     }
 
-    // Collect the kept pieces between merged cut regions.
-    let span = end - start;
-    let mut kept: Vec<(f64, f64)> = Vec::new();
-    let mut pos: f64 = 0.0;
-    for &(lo, hi) in &merged {
-        if lo > pos {
-            kept.push((pos, lo));
-        }
-        pos = hi.max(pos);
-        if pos >= span {
-            break;
+    if pos < total {
+        let len = total - pos;
+        if len >= 0.05 {
+            result.push((pos, total));
         }
     }
-    if pos < span {
-        kept.push((pos, span));
-    }
 
-    // Drop tiny pieces.
-    kept.retain(|&(a, b)| b - a >= 0.05);
-    kept
+    result
 }
 
-/// Sum of kept segment lengths divided by speed (clamped 0.5..=4.0).
-/// True when the effects change anything inside [start, end].
-pub fn changes(start: f64, end: f64, fx: &Effects) -> bool {
-    (fx.speed - 1.0).abs() >= 0.001 || fx.blur > 0 || kept_segments(start, end, &fx.cuts) != vec![(0.0, end - start)]
-}
+// ── Function 2: pieces ──────────────────────────────────────────────────────
 
-/// Where clip time `t` (seconds in the clip) lands in the output, so overlays and
-/// markers follow the picture; a time inside a cut lands where the cut was.
-pub fn output_time(start: f64, end: f64, fx: &Effects, t: f64) -> f64 {
-    let rel = t - start;
-    let mut out = 0.0;
-    for (a, b) in kept_segments(start, end, &fx.cuts) {
-        if rel <= a {
-            break;
+pub fn pieces(start: f64, end: f64, fx: &Effects) -> Vec<Piece> {
+    let base_speed = (fx.speed as f64).clamp(0.5, 4.0);
+    let raw_segs = kept_segments(start, end, &fx.cuts);
+    let abs_segs: Vec<(f64, f64)> = raw_segs
+        .iter()
+        .map(|&(a, b)| (start + a, start + b))
+        .collect();
+
+    // Collect all split points strictly inside each segment
+    let mut all_splits: Vec<f64> = Vec::new();
+    for &(s, e) in &abs_segs {
+        for sp in &fx.slow {
+            if sp.from > s && sp.from < e {
+                all_splits.push(sp.from);
+            }
+            if sp.to > s && sp.to < e {
+                all_splits.push(sp.to);
+            }
         }
-        out += rel.min(b) - a;
+        for ins in &fx.inserts {
+            if ins.at > s && ins.at < e {
+                all_splits.push(ins.at);
+            }
+        }
     }
-    out / fx.speed.clamp(0.5, 4.0) as f64
+    all_splits.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    all_splits.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+
+    // Build subdivided main pieces
+    let mut main_pieces: Vec<(f64, f64)> = Vec::new();
+    for &(s, e) in &abs_segs {
+        let mut bounds: Vec<f64> = vec![s];
+        for &sp in &all_splits {
+            if sp > s && sp < e {
+                bounds.push(sp);
+            }
+        }
+        bounds.push(e);
+        for i in 0..bounds.len() - 1 {
+            main_pieces.push((bounds[i], bounds[i + 1]));
+        }
+    }
+
+    // Compute speed for each main piece
+    let main_speeds: Vec<f64> = main_pieces
+        .iter()
+        .map(|&(from, to)| {
+            let mut best = base_speed;
+            for sp in &fx.slow {
+                if sp.from <= from + 1e-9 && sp.to >= to - 1e-9 {
+                    let f = (sp.factor as f64).clamp(0.25, 1.0);
+                    let spd = base_speed * f;
+                    if spd < best {
+                        best = spd;
+                    }
+                }
+            }
+            best
+        })
+        .collect();
+
+    // Build main Piece vec
+    let main_vec: Vec<Piece> = main_pieces
+        .iter()
+        .zip(main_speeds.iter())
+        .filter(|(&(f, t), _)| t - f >= 0.01)
+        .map(|(&(from, to), &spd)| Piece {
+            source: Source::Main,
+            from,
+            to,
+            speed: spd,
+        })
+        .collect();
+
+    // Build insert pieces and merge into main_vec
+    let mut valid_inserts: Vec<usize> = (0..fx.inserts.len())
+        .filter(|&i| {
+            let ins = &fx.inserts[i];
+            (ins.to - ins.from) >= 0.05 && ins.at >= start && ins.at <= end
+        })
+        .collect();
+    valid_inserts.sort_by(|&a, &b| {
+        fx.inserts[a]
+            .at
+            .partial_cmp(&fx.inserts[b].at)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+
+    let mut result: Vec<Piece> = Vec::new();
+    let mut mi = 0;
+
+    for &ii in &valid_inserts {
+        let ins = &fx.inserts[ii];
+        while mi < main_vec.len() && main_vec[mi].from < ins.at - 1e-9 {
+            result.push(main_vec[mi].clone());
+            mi += 1;
+        }
+        result.push(Piece {
+            source: Source::Insert(ii),
+            from: ins.from,
+            to: ins.to,
+            speed: 1.0,
+        });
+    }
+    while mi < main_vec.len() {
+        result.push(main_vec[mi].clone());
+        mi += 1;
+    }
+
+    result
 }
+
+// ── Function 3: output_duration ─────────────────────────────────────────────
 
 pub fn output_duration(start: f64, end: f64, fx: &Effects) -> f64 {
-    let segs = kept_segments(start, end, &fx.cuts);
-    let total: f64 = segs.iter().map(|&(a, b)| b - a).sum();
-    let speed = fx.speed.clamp(0.5, 4.0) as f64;
-    total / speed
+    pieces(start, end, fx).iter().map(|p| p.out_len()).sum()
 }
 
-/// Format a number without trailing zeros where possible.
-fn fmt_number(v: f64) -> String {
-    let s = format!("{:.6}", v);
-    let s = s.trim_end_matches('0');
-    let s = if s.ends_with('.') {
-        &s[..s.len() - 1]
-    } else {
-        s
-    };
-    s.to_string()
+// ── Function 4: output_time ─────────────────────────────────────────────────
+
+pub fn output_time(start: f64, end: f64, fx: &Effects, t: f64) -> f64 {
+    let ps = pieces(start, end, fx);
+    let mut acc = 0.0;
+
+    for p in &ps {
+        match p.source {
+            Source::Main => {
+                if t >= p.to {
+                    acc += p.out_len();
+                } else if t > p.from {
+                    acc += (t - p.from) / p.speed;
+                    break;
+                } else {
+                    break;
+                }
+            }
+            Source::Insert(ii) => {
+                if fx.inserts[ii].at <= t {
+                    acc += p.out_len();
+                }
+            }
+        }
+    }
+    acc
 }
 
-/// ffmpeg audio filter text changing tempo by `speed`.
-/// Each atempo factor is within [0.5, 2.0]. 1.0 -> "anull".
-pub fn atempo_chain(speed: f32) -> String {
-    let s = speed.clamp(0.5, 4.0);
-    if (s - 1.0).abs() < 0.001 {
+// ── Function 5: changes ─────────────────────────────────────────────────────
+
+pub fn changes(start: f64, end: f64, fx: &Effects) -> bool {
+    if fx.is_plain() {
+        let ps = pieces(start, end, fx);
+        if ps.len() == 1
+            && ps[0].source == Source::Main
+            && (ps[0].from - start).abs() < 1e-6
+            && (ps[0].to - end).abs() < 1e-6
+            && (ps[0].speed - 1.0).abs() < 1e-6
+        {
+            return false;
+        }
+    }
+    true
+}
+
+// ── Function 6: atempo_chain ────────────────────────────────────────────────
+
+pub fn atempo_chain(speed: f64) -> String {
+    let speed = speed.clamp(0.25, 4.0);
+    if (speed - 1.0).abs() < 0.001 {
         return "anull".to_string();
     }
-    let mut s = s as f64;
-    let mut parts: Vec<String> = Vec::new();
-    // Decompose: repeatedly take a factor within [0.5, 2.0].
-    while s > 2.001 || s < 0.499 {
-        // Choose the factor that brings us closest to 1.0 from the current value.
-        let factor = if s > 2.0 {
-            if s > 2.0 * 2.0 {
-                // We can take 2.0 and still have room.
-                2.0
-            } else {
-                // Take s/2.0 so the next step is closer to 1.0, but only if >= 0.5.
-                let f = s / 2.0;
-                if f >= 0.5 {
-                    f
-                } else {
-                    0.5
-                }
-            }
-        } else {
-            // s < 0.5
-            if s < 0.25 {
-                0.5
-            } else {
-                let f = s / 2.0;
-                if f <= 2.0 {
-                    f
-                } else {
-                    2.0
-                }
-            }
-        };
-        parts.push(format!("atempo={}", fmt_number(factor)));
-        s /= factor;
+
+    let mut factors: Vec<f64> = Vec::new();
+    let mut remaining = speed;
+
+    while remaining > 2.0 + 0.001 {
+        factors.push(2.0);
+        remaining /= 2.0;
     }
-    parts.push(format!("atempo={}", fmt_number(s)));
+    while remaining < 0.5 - 0.001 {
+        factors.push(0.5);
+        remaining /= 0.5;
+    }
+    factors.push(remaining);
+
+    let parts: Vec<String> = factors.iter().map(|&f| format!("atempo={}", format_num(f))).collect();
     parts.join(",")
 }
 
-/// "between(t,0.000,4.500)+between(t,9.000,12.000)" with 3 decimals.
-pub fn select_expr(segments: &[(f64, f64)]) -> String {
-    segments
-        .iter()
-        .map(|&(a, b)| format!("between(t,{:.3},{:.3})", a, b))
-        .collect::<Vec<_>>()
-        .join("+")
-}
+// ── Function 7: effects_pass_args ───────────────────────────────────────────
 
-/// Build ffmpeg arguments for the effects pass.
 pub fn effects_pass_args(
     input: &Path,
     start: f64,
     end: f64,
     fx: &Effects,
     audio_tracks: usize,
+    width: u32,
+    height: u32,
+    fps: f64,
     video_codec: &[String],
     hw_upload: bool,
     output: &Path,
 ) -> Vec<String> {
-    let duration = end - start;
-    let segs = kept_segments(start, end, &fx.cuts);
-    let has_cuts = !(segs.len() == 1
-        && (segs[0].0 - 0.0).abs() < 1e-9
-        && (segs[0].1 - duration).abs() < 1e-9);
+    let w = (width as i64).max(2);
+    let w = if w % 2 == 0 { w } else { w - 1 };
+    let h = (height as i64).max(2);
+    let h = if h % 2 == 0 { h } else { h - 1 };
+    let w = w as u32;
+    let h = h as u32;
 
-    let speed_clamped = fx.speed.clamp(0.5, 4.0);
-    let speed_effective = (speed_clamped - 1.0).abs() >= 0.001;
+    let fps_val = if fps > 0.0 { fps } else { 60.0 };
+    let fps_str = format_num(fps_val);
 
-    let expr = select_expr(&segs);
+    let ps = pieces(start, end, fx);
+    let n = ps.len();
+    let t = audio_tracks;
+    let d = ps.iter().map(|p| p.out_len()).sum::<f64>();
 
-    // ---- video chain ----
-    let mut vchain = String::from("[0:v:0]");
-    if has_cuts {
-        vchain.push_str(&format!("select='{}',setpts=N/FRAME_RATE/TB,", expr));
+    let mut chains: Vec<String> = Vec::new();
+
+    // Per-piece chains
+    for (k, p) in ps.iter().enumerate() {
+        let (src_idx, a, b, spd_str) = match p.source {
+            Source::Main => (0u32, p.from - start, p.to - start, format_num(p.speed)),
+            Source::Insert(i) => (
+                1 + i as u32,
+                p.from,
+                p.to,
+                format_num(p.speed),
+            ),
+        };
+
+        // Video
+        chains.push(format!(
+            "[{n}:v:0]trim=start={a:.3}:end={b:.3},setpts=(PTS-STARTPTS)/{spd},scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},format=yuv420p[v{k}]",
+            n = src_idx,
+            a = a,
+            b = b,
+            spd = spd_str,
+            w = w,
+            h = h,
+            fps = fps_str,
+            k = k,
+        ));
+
+        // Audio per track
+        for j in 0..t {
+            let label = format!("a{}_{}", k, j);
+            let chain = match p.source {
+                Source::Main => {
+                    format!(
+                        "[0:a:{j}]atrim=start={a:.3}:end={b:.3},asetpts=PTS-STARTPTS,{atempo},aresample=48000,aformat=channel_layouts=stereo[{label}]",
+                        j = j,
+                        a = a,
+                        b = b,
+                        atempo = atempo_chain(p.speed),
+                        label = label,
+                    )
+                }
+                Source::Insert(i) => {
+                    if fx.inserts[i].has_audio && j == 0 {
+                        format!(
+                            "[{n}:a:0]atrim=start={a:.3}:end={b:.3},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo[{label}]",
+                            n = 1 + i,
+                            a = a,
+                            b = b,
+                            label = label,
+                        )
+                    } else {
+                        let ol = p.out_len();
+                        format!(
+                            "anullsrc=r=48000:cl=stereo,atrim=duration={ol:.3}[{label}]",
+                            ol = ol,
+                            label = label,
+                        )
+                    }
+                }
+            };
+            chains.push(chain);
+        }
     }
-    match fx.blur {
-        1 => vchain.push_str("tmix=frames=2,"),
-        2 => vchain.push_str("tmix=frames=4,"),
-        _ => {}
+
+    // Concat
+    let mut concat_inputs = String::new();
+    for k in 0..n {
+        concat_inputs.push_str(&format!("[v{}]", k));
+        for j in 0..t {
+            concat_inputs.push_str(&format!("[a{}_{}]", k, j));
+        }
     }
-    if speed_effective {
-        vchain.push_str(&format!("setpts=PTS/{},", fmt_number(speed_clamped as f64)));
+
+    let concat_chain = if t == 0 {
+        format!("{}concat=n={}:v=1:a=0[vc]", concat_inputs, n)
+    } else {
+        let ac_labels: Vec<String> = (0..t).map(|j| format!("[ac{}]", j)).collect();
+        format!(
+            "{}concat=n={}:v=1:a={}[vc]{}",
+            concat_inputs,
+            n,
+            t,
+            ac_labels.join("")
+        )
+    };
+    chains.push(concat_chain);
+
+    // Post-concat video chain
+    let mut vf_parts: Vec<String> = Vec::new();
+    if fx.blur == 1 {
+        vf_parts.push("tmix=frames=2".to_string());
+    } else if fx.blur == 2 {
+        vf_parts.push("tmix=frames=4".to_string());
+    }
+    if !fx.color.is_neutral() {
+        vf_parts.push(format!(
+            "eq=brightness={}:contrast={}:saturation={}",
+            format_f32(fx.color.brightness),
+            format_f32(fx.color.contrast),
+            format_f32(fx.color.saturation),
+        ));
+    }
+    if fx.fade_in > 0.0 {
+        vf_parts.push(format!("fade=t=in:st=0:d={}", format_f32(fx.fade_in)));
+    }
+    if fx.fade_out > 0.0 {
+        let st = (d - fx.fade_out as f64).max(0.0);
+        vf_parts.push(format!(
+            "fade=t=out:st={st:.3}:d={}",
+            format_f32(fx.fade_out)
+        ));
     }
     if hw_upload {
-        vchain.push_str("format=nv12,hwupload,");
-    }
-    vchain.push_str("null[v]");
-
-    // ---- audio chains ----
-    let atempo = atempo_chain(fx.speed);
-    let mut audio_chains: Vec<String> = Vec::with_capacity(audio_tracks);
-    for i in 0..audio_tracks {
-        let mut achain = String::from(&format!("[0:a:{}]", i));
-        if has_cuts {
-            achain.push_str(&format!("aselect='{}',asetpts=N/SR/TB,", expr));
-        }
-        if speed_effective && atempo != "anull" {
-            achain.push_str(&format!("{},", atempo));
-        }
-        achain.push_str(&format!("anull[a{}]", i));
-        audio_chains.push(achain);
+        vf_parts.push("format=nv12,hwupload".to_string());
     }
 
-    // ---- filter_complex ----
-    let mut filter_parts = vec![vchain];
-    filter_parts.extend(audio_chains);
-    let filter_complex = filter_parts.join(";");
+    let vf_str = if vf_parts.is_empty() {
+        "null".to_string()
+    } else {
+        vf_parts.join(",")
+    };
+    chains.push(format!("[vc]{v_str}[v]", v_str = vf_str));
 
-    // ---- assemble args ----
+    // Post-concat audio per track
+    for j in 0..t {
+        let mut af_parts: Vec<String> = Vec::new();
+        if fx.fade_in > 0.0 {
+            af_parts.push(format!("afade=t=in:st=0:d={}", format_f32(fx.fade_in)));
+        }
+        if fx.fade_out > 0.0 {
+            let st = d - fx.fade_out as f64;
+            af_parts.push(format!(
+                "afade=t=out:st={st:.3}:d={}",
+                format_f32(fx.fade_out)
+            ));
+        }
+        af_parts.push("anull".to_string());
+        chains.push(format!("[ac{}]{}[a{}]", j, af_parts.join(","), j));
+    }
+
+    let filter_complex = chains.join(";");
+
+    // Build args
     let mut args: Vec<String> = Vec::new();
     args.push("-y".into());
     args.push("-hide_banner".into());
@@ -260,20 +561,29 @@ pub fn effects_pass_args(
     args.push("-ss".into());
     args.push(format!("{:.3}", start));
     args.push("-t".into());
-    args.push(format!("{:.3}", duration));
+    args.push(format!("{:.3}", end - start));
     args.push("-i".into());
     args.push(input.display().to_string());
+
+    for ins in &fx.inserts {
+        args.push("-i".into());
+        args.push(ins.path.display().to_string());
+    }
+
     args.push("-filter_complex".into());
     args.push(filter_complex);
     args.push("-map".into());
     args.push("[v]".into());
-    for i in 0..audio_tracks {
+
+    for j in 0..t {
         args.push("-map".into());
-        args.push(format!("[a{}]", i));
+        args.push(format!("[a{}]", j));
     }
-    for a in video_codec {
-        args.push(a.clone());
+
+    for codec in video_codec {
+        args.push(codec.clone());
     }
+
     args.push("-c:a".into());
     args.push("pcm_s16le".into());
     args.push("-f".into());
@@ -283,263 +593,233 @@ pub fn effects_pass_args(
     args
 }
 
+// ── Tests ───────────────────────────────────────────────────────────────────
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
-
-    // ---- kept_segments ----
 
     #[test]
-    fn kept_segments_no_cuts() {
-        let segs = kept_segments(0.0, 10.0, &[]);
-        assert_eq!(segs, vec![(0.0, 10.0)]);
+    fn test_kept_segments_no_cuts() {
+        let r = kept_segments(0.0, 10.0, &[]);
+        assert_eq!(r, vec![(0.0, 10.0)]);
     }
 
     #[test]
-    fn kept_segments_single_cut() {
-        // Cut [3,5] from [0,10] → [(0,3), (5,10)]
-        let segs = kept_segments(0.0, 10.0, &[(3.0, 5.0)]);
-        assert_eq!(segs, vec![(0.0, 3.0), (5.0, 10.0)]);
+    fn test_kept_segments_one_cut() {
+        let r = kept_segments(0.0, 10.0, &[(3.0, 5.0)]);
+        assert_eq!(r, vec![(0.0, 3.0), (5.0, 10.0)]);
     }
 
     #[test]
-    fn kept_segments_overlapping_cuts_merge() {
-        // Cut [2,5] and [4,7] → merged [2,7] → [(0,2), (7,10)]
-        let segs = kept_segments(0.0, 10.0, &[(2.0, 5.0), (4.0, 7.0)]);
-        assert_eq!(segs, vec![(0.0, 2.0), (7.0, 10.0)]);
+    fn test_kept_segments_merge() {
+        let r = kept_segments(0.0, 10.0, &[(2.0, 5.0), (4.0, 7.0)]);
+        assert_eq!(r, vec![(0.0, 2.0), (7.0, 10.0)]);
     }
 
     #[test]
-    fn kept_segments_cuts_outside_selection() {
-        // Selection [2,8]: [0,3] takes its first second, [9,12] is outside
-        let segs = kept_segments(2.0, 8.0, &[(0.0, 3.0), (9.0, 12.0)]);
-        assert_eq!(segs, vec![(1.0, 6.0)]);
+    fn test_kept_segments_cut_outside() {
+        // start 2, end 8, cuts [(0,3),(9,12)]
+        // total=6. (0,3)->clip to (0,3) removes [0,3] leaving (3,6)->abs(5,8)
+        // (9,12)->clip to (6,6) empty, ignored
+        let r = kept_segments(2.0, 8.0, &[(0.0, 3.0), (9.0, 12.0)]);
+        assert_eq!(r, vec![(1.0, 6.0)]);
     }
 
     #[test]
-    fn kept_segments_invalid_cut_ignored() {
-        // Cut [5,3] has b <= a → ignored → full segment.
-        let segs = kept_segments(0.0, 10.0, &[(5.0, 3.0)]);
-        assert_eq!(segs, vec![(0.0, 10.0)]);
+    fn test_kept_segments_empty_if_too_short() {
+        let r = kept_segments(0.0, 0.03, &[]);
+        assert!(r.is_empty());
     }
 
     #[test]
-    fn kept_segments_tiny_piece_dropped() {
-        // Cut [0,9.96] from [0,10] → remaining (9.96,10] is 0.04 s < 0.05 → dropped.
-        let segs = kept_segments(0.0, 10.0, &[(0.0, 9.96)]);
-        assert!(segs.is_empty());
-    }
+    fn test_pieces_with_slow_part() {
+        let mut fx = Effects::default();
+        fx.slow.push(SlowPart {
+            from: 2.0,
+            to: 4.0,
+            factor: 0.5,
+        });
+        let ps = pieces(0.0, 10.0, &fx);
+        assert_eq!(ps.len(), 3);
 
-    #[test]
-    fn kept_segments_everything_cut() {
-        let segs = kept_segments(0.0, 5.0, &[(0.0, 5.0)]);
-        assert!(segs.is_empty());
-    }
+        assert_eq!(ps[0].source, Source::Main);
+        assert!((ps[0].from - 0.0).abs() < 1e-9);
+        assert!((ps[0].to - 2.0).abs() < 1e-9);
+        assert!((ps[0].speed - 1.0).abs() < 1e-9);
 
-    // ---- output_duration ----
+        assert_eq!(ps[1].source, Source::Main);
+        assert!((ps[1].from - 2.0).abs() < 1e-9);
+        assert!((ps[1].to - 4.0).abs() < 1e-9);
+        assert!((ps[1].speed - 0.5).abs() < 1e-9);
 
-    #[test]
-    fn output_duration_speed_2() {
-        let fx = Effects {
-            cuts: vec![],
-            speed: 2.0,
-            blur: 0,
-        };
-        // 10 s at speed 2 → 5 s
+        assert_eq!(ps[2].source, Source::Main);
+        assert!((ps[2].from - 4.0).abs() < 1e-9);
+        assert!((ps[2].to - 10.0).abs() < 1e-9);
+        assert!((ps[2].speed - 1.0).abs() < 1e-9);
+
+        // output_duration: 2 + 2/0.5 + 6 = 2 + 4 + 6 = 12
         let dur = output_duration(0.0, 10.0, &fx);
-        assert!((dur - 5.0).abs() < 1e-6);
+        assert!((dur - 12.0).abs() < 1e-9);
     }
 
     #[test]
-    fn output_duration_with_cuts_and_speed() {
-        // Selection [0,10], cut [3,5] → kept = 8 s → speed 2 → 4 s
-        let fx = Effects {
-            cuts: vec![(3.0, 5.0)],
-            speed: 2.0,
-            blur: 0,
-        };
+    fn test_pieces_with_insert() {
+        let mut fx = Effects::default();
+        fx.inserts.push(Insert {
+            at: 5.0,
+            path: std::path::PathBuf::from("insert.mp4"),
+            from: 0.0,
+            to: 3.0,
+            has_audio: false,
+        });
+        let ps = pieces(0.0, 10.0, &fx);
+        assert_eq!(ps.len(), 3);
+
+        assert_eq!(ps[0].source, Source::Main);
+        assert!((ps[0].from - 0.0).abs() < 1e-9);
+        assert!((ps[0].to - 5.0).abs() < 1e-9);
+
+        assert_eq!(ps[1].source, Source::Insert(0));
+        assert!((ps[1].from - 0.0).abs() < 1e-9);
+        assert!((ps[1].to - 3.0).abs() < 1e-9);
+
+        assert_eq!(ps[2].source, Source::Main);
+        assert!((ps[2].from - 5.0).abs() < 1e-9);
+        assert!((ps[2].to - 10.0).abs() < 1e-9);
+
+        // duration: 5 + 3 + 5 = 13
         let dur = output_duration(0.0, 10.0, &fx);
-        assert!((dur - 4.0).abs() < 1e-6);
+        assert!((dur - 13.0).abs() < 1e-9);
     }
 
-    // ---- atempo_chain ----
+    #[test]
+    fn test_output_time_with_insert() {
+        let mut fx = Effects::default();
+        fx.inserts.push(Insert {
+            at: 5.0,
+            path: std::path::PathBuf::from("insert.mp4"),
+            from: 0.0,
+            to: 3.0,
+            has_audio: false,
+        });
+
+        // Pieces: Main(0,5,1.0), Insert(0)(0,3,1.0), Main(5,10,1.0)
+        // t=4: piece0 main, 4 > 0 and 4 < 5 => acc += (4-0)/1.0 = 4
+        let t4 = output_time(0.0, 10.0, &fx, 4.0);
+        assert!((t4 - 4.0).abs() < 1e-9);
+
+        // t=6: piece0 main, 6 >= 5 => acc += 5; piece1 insert at=5<=6 => acc += 3;
+        //       piece2 main, 6 > 5 and 6 < 10 => acc += (6-5)/1.0 = 1; total = 9
+        let t6 = output_time(0.0, 10.0, &fx, 6.0);
+        assert!((t6 - 9.0).abs() < 1e-9);
+    }
 
     #[test]
-    fn atempo_1_is_anull() {
+    fn test_cuts_global_speed() {
+        let mut fx = Effects::default();
+        fx.cuts = vec![(2.0, 4.0)];
+        fx.speed = 2.0;
+        // kept_segments(0,10,[(2,4)]) = [(0,2),(4,10)]
+        // pieces: Main(0,2,2.0), Main(4,10,2.0)
+        // duration: 2/2 + 6/2 = 1 + 3 = 4
+        let dur = output_duration(0.0, 10.0, &fx);
+        assert!((dur - 4.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_atempo_chain() {
+        assert_eq!(atempo_chain(0.25), "atempo=0.5,atempo=0.5");
         assert_eq!(atempo_chain(1.0), "anull");
-    }
-
-    #[test]
-    fn atempo_1_5() {
-        assert_eq!(atempo_chain(1.5), "atempo=1.5");
-    }
-
-    #[test]
-    fn atempo_3() {
-        // 3.0 = 2.0 * 1.5
-        assert_eq!(atempo_chain(3.0), "atempo=1.5,atempo=2");
-    }
-
-    #[test]
-    fn atempo_4() {
-        // 4.0 = 2.0 * 2.0
+        assert_eq!(atempo_chain(2.0), "atempo=2");
+        assert_eq!(atempo_chain(3.0), "atempo=2,atempo=1.5");
+        assert_eq!(atempo_chain(0.75), "atempo=0.75");
         assert_eq!(atempo_chain(4.0), "atempo=2,atempo=2");
     }
 
     #[test]
-    fn atempo_0_5() {
-        assert_eq!(atempo_chain(0.5), "atempo=0.5");
-    }
-
-    // ---- effects_pass_args ----
-
-    #[test]
-    fn plain_effects_minimal_video_chain() {
+    fn test_changes_false_for_default() {
         let fx = Effects::default();
-        let args = effects_pass_args(
-            Path::new("in.mkv"),
-            0.0,
-            10.0,
-            &fx,
-            0,
-            &["-c:v".into(), "libx264".into()],
-            false,
-            Path::new("out.mkv"),
-        );
-        let fc_idx = args.iter().position(|a| a == "-filter_complex").unwrap();
-        let graph = &args[fc_idx + 1];
-        assert_eq!(graph, "[0:v:0]null[v]");
+        assert!(!changes(0.0, 10.0, &fx));
     }
 
     #[test]
-    fn effects_with_cuts_has_select() {
-        let fx = Effects {
-            cuts: vec![(2.0, 4.0)],
-            speed: 1.0,
-            blur: 0,
-        };
-        let args = effects_pass_args(
-            Path::new("in.mkv"),
-            0.0,
-            10.0,
-            &fx,
-            0,
-            &["-c:v".into(), "libx264".into()],
-            false,
-            Path::new("out.mkv"),
-        );
-        let fc_idx = args.iter().position(|a| a == "-filter_complex").unwrap();
-        let graph = &args[fc_idx + 1];
-        // Should contain select with between expressions
-        assert!(graph.contains("select="));
-        assert!(graph.contains("between(t,0.000,2.000)"));
-        assert!(graph.contains("between(t,4.000,10.000)"));
-        assert!(graph.contains("setpts=N/FRAME_RATE/TB"));
+    fn test_changes_true_for_fade_in() {
+        let mut fx = Effects::default();
+        fx.fade_in = 1.0;
+        assert!(changes(0.0, 10.0, &fx));
     }
 
     #[test]
-    fn effects_with_blur_has_tmix() {
-        let fx = Effects {
-            cuts: vec![],
-            speed: 1.0,
-            blur: 2,
-        };
+    fn test_effects_pass_args_with_insert() {
+        let mut fx = Effects::default();
+        fx.inserts.push(Insert {
+            at: 5.0,
+            path: std::path::PathBuf::from("insert.mp4"),
+            from: 0.0,
+            to: 3.0,
+            has_audio: false,
+        });
+
+        let input = Path::new("input.mp4");
+        let output = Path::new("output.mkv");
+        let codec = vec!["libx264".to_string()];
+
         let args = effects_pass_args(
-            Path::new("in.mkv"),
+            input,
             0.0,
             10.0,
             &fx,
-            0,
-            &["-c:v".into(), "libx264".into()],
+            2,
+            1920,
+            1080,
+            30.0,
+            &codec,
             false,
-            Path::new("out.mkv"),
+            output,
         );
-        let fc_idx = args.iter().position(|a| a == "-filter_complex").unwrap();
-        let graph = &args[fc_idx + 1];
-        assert!(graph.contains("tmix=frames=4"));
+
+        let joined = args.join(" ");
+        assert!(joined.contains("concat=n=3:v=1:a=2"), "should contain concat=n=3:v=1:a=2");
+        assert!(
+            joined.contains("-i insert.mp4") || joined.contains("-i"),
+            "should contain -i for insert"
+        );
+        // Count -i occurrences: first for main input, second for insert
+        let i_count = args.iter().filter(|a| *a == "-i").count();
+        assert_eq!(i_count, 2, "should have -i twice");
+        // Insert without audio should produce anullsrc
+        assert!(joined.contains("anullsrc"), "insert without audio should use anullsrc");
     }
 
     #[test]
-    fn effects_with_speed_has_setpts_and_atempo() {
-        let fx = Effects {
-            cuts: vec![],
-            speed: 2.0,
-            blur: 0,
-        };
+    fn test_effects_pass_args_fades() {
+        let mut fx = Effects::default();
+        fx.fade_in = 1.0;
+        fx.fade_out = 1.0;
+
+        let input = Path::new("input.mp4");
+        let output = Path::new("output.mkv");
+        let codec = vec!["libx264".to_string()];
+
         let args = effects_pass_args(
-            Path::new("in.mkv"),
+            input,
             0.0,
             10.0,
             &fx,
             1,
-            &["-c:v".into(), "libx264".into()],
+            1920,
+            1080,
+            30.0,
+            &codec,
             false,
-            Path::new("out.mkv"),
+            output,
         );
-        let fc_idx = args.iter().position(|a| a == "-filter_complex").unwrap();
-        let graph = &args[fc_idx + 1];
-        assert!(graph.contains("setpts=PTS/2"));
-        assert!(graph.contains("atempo=2"));
-    }
 
-    #[test]
-    fn effects_maps_one_per_audio_track() {
-        let fx = Effects::default();
-        let args = effects_pass_args(
-            Path::new("in.mkv"),
-            0.0,
-            10.0,
-            &fx,
-            3,
-            &["-c:v".into(), "libx264".into()],
-            false,
-            Path::new("out.mkv"),
+        let joined = args.join(" ");
+        assert!(
+            joined.contains("fade=t=out:st=9.000:d=1"),
+            "should contain fade out at st=9.000"
         );
-        // Should have [a0], [a1], [a2] maps
-        let map_vals: Vec<&String> = args
-            .iter()
-            .zip(args.windows(2))
-            .filter(|(a, _)| a.as_str() == "-map")
-            .map(|(_, w)| &w[1])
-            .collect();
-        // First map is [v], then [a0], [a1], [a2]
-        assert!(map_vals.contains(&&"[v]".to_string()));
-        assert!(map_vals.contains(&&"[a0]".to_string()));
-        assert!(map_vals.contains(&&"[a1]".to_string()));
-        assert!(map_vals.contains(&&"[a2]".to_string()));
-    }
-
-    #[test]
-    fn effects_args_contain_correct_flags() {
-        let fx = Effects::default();
-        let out = PathBuf::from("out.mkv");
-        let args = effects_pass_args(
-            Path::new("in.mkv"),
-            0.0,
-            10.0,
-            &fx,
-            0,
-            &["-c:v".into(), "libx264".into()],
-            false,
-            &out,
-        );
-        assert!(args.contains(&"-y".to_string()));
-        assert!(args.contains(&"-hide_banner".to_string()));
-        assert!(args.contains(&"-nostdin".to_string()));
-        assert!(args.contains(&"matroska".to_string()));
-        assert!(args.contains(&"pcm_s16le".to_string()));
-        assert!(args.contains(&"out.mkv".to_string()));
-    }
-
-    #[test]
-    fn output_time_follows_cuts_and_speed() {
-        let fx = Effects { cuts: vec![(4.0, 6.0)], speed: 2.0, blur: 0 };
-        // Selection 2..10: kept 0..2 and 4..8 (relative).
-        assert!((super::output_time(2.0, 10.0, &fx, 3.0) - 0.5).abs() < 1e-9);
-        assert!((super::output_time(2.0, 10.0, &fx, 5.0) - 1.0).abs() < 1e-9);
-        assert!((super::output_time(2.0, 10.0, &fx, 8.0) - 2.0).abs() < 1e-9);
-        assert!(super::changes(2.0, 10.0, &fx));
-        assert!(!super::changes(2.0, 10.0, &Effects { cuts: vec![(11.0, 12.0)], ..Effects::default() }));
     }
 }

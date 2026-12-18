@@ -269,6 +269,8 @@ pub struct PlayerState {
     pub last_audio_mix: Option<crate::export::AudioMix>,
     pub sound_overlays_dirty: bool,
     pub sound_overlays_dirty_since: Option<Instant>,
+    /// Undo and redo of edits.
+    pub history: super::history::History,
 }
 
 pub fn format_file_size(bytes: u64) -> String {
@@ -470,6 +472,7 @@ impl PlayerState {
             fullscreen: false,
             last_pointer_move: Instant::now(),
             pending_seek: None,
+            history: Default::default(),
             last_seek_spawn: Instant::now() - Duration::from_secs(1),
             last_sound_overlays: Vec::new(),
             last_audio_mix: Some(crate::export::AudioMix::default()),
