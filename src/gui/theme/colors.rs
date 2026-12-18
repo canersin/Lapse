@@ -27,6 +27,8 @@ pub enum MonetPaletteKind {
     Kanagawa,
     Ayu,
     Retro,
+    /// Grown from a color the user picks (`MonetTheme::from_seed`).
+    Custom,
 }
 
 #[allow(dead_code)]
@@ -62,6 +64,9 @@ impl MonetPaletteKind {
         if name.eq_ignore_ascii_case("Retro") {
             return Self::Retro;
         }
+        if name.eq_ignore_ascii_case("Custom") {
+            return Self::Custom;
+        }
         Self::ALL
             .iter()
             .copied()
@@ -96,6 +101,7 @@ impl MonetPaletteKind {
             Self::Kanagawa => "Kanagawa Wave",
             Self::Ayu => "Ayu Mirage",
             Self::Retro => "Retro Terminal",
+            Self::Custom => "Custom",
         }
     }
 
@@ -126,6 +132,7 @@ impl MonetPaletteKind {
             Self::Kanagawa => Color32::from_rgb(126, 156, 216),
             Self::Ayu => Color32::from_rgb(255, 173, 102),
             Self::Retro => Color32::from_rgb(51, 255, 102),
+            Self::Custom => Color32::from_rgb(139, 92, 246),
         }
     }
 }
@@ -181,8 +188,64 @@ pub struct MonetTheme {
 }
 
 impl MonetTheme {
+    /// A ready palette, or for `Custom` one grown from `custom_hex` (#RRGGBB).
+    pub fn with_custom(kind: MonetPaletteKind, custom_hex: &str) -> Self {
+        match (kind, super::custom_color::parse_hex(custom_hex)) {
+            (MonetPaletteKind::Custom, Some(seed)) => Self::from_seed(seed),
+            _ => Self::from_kind(kind),
+        }
+    }
+
+    /// A dark theme in the hue of `seed`: the accent keeps as much of its color as stays
+    /// readable, surfaces get a faint tint, and every tone sits at a fixed lightness so
+    /// any color picked (even black, white or grey) gives readable text.
+    pub fn from_seed(seed: Color32) -> Self {
+        use super::custom_color::oklch;
+        let (_, chroma, hue) = super::custom_color::to_oklch(seed);
+        let accent = chroma.min(0.15);
+        let soft = (chroma * 0.35).min(0.05);
+        let tint = (chroma * 0.12).min(0.018);
+        let third = (hue + 60.0) % 360.0;
+        let base = Self::from_kind(MonetPaletteKind::Lavender);
+        Self {
+            kind: MonetPaletteKind::Custom,
+            primary: oklch(0.82, accent, hue),
+            on_primary: oklch(0.25, accent * 0.6, hue),
+            primary_container: oklch(0.40, accent * 0.8, hue),
+            on_primary_container: oklch(0.94, soft, hue),
+
+            secondary: oklch(0.82, soft, hue),
+            on_secondary: oklch(0.26, soft, hue),
+            secondary_container: oklch(0.38, soft, hue),
+            on_secondary_container: oklch(0.93, soft * 0.6, hue),
+
+            tertiary: oklch(0.82, accent * 0.7, third),
+            on_tertiary: oklch(0.26, accent * 0.5, third),
+            tertiary_container: oklch(0.40, accent * 0.6, third),
+            on_tertiary_container: oklch(0.94, soft, third),
+
+            background: oklch(0.17, tint, hue),
+            surface: oklch(0.17, tint, hue),
+            surface_dim: oklch(0.15, tint, hue),
+            surface_bright: oklch(0.36, tint, hue),
+            surface_container_lowest: oklch(0.14, tint, hue),
+            surface_container_low: oklch(0.20, tint, hue),
+            surface_container: oklch(0.225, tint, hue),
+            surface_container_high: oklch(0.26, tint, hue),
+            surface_container_highest: oklch(0.30, tint, hue),
+
+            on_surface: oklch(0.93, tint * 0.5, hue),
+            on_surface_variant: oklch(0.82, tint, hue),
+
+            outline: oklch(0.62, tint, hue),
+            outline_variant: oklch(0.38, tint, hue),
+            ..base
+        }
+    }
+
     pub fn from_kind(kind: MonetPaletteKind) -> Self {
         match kind {
+            MonetPaletteKind::Custom => Self::from_seed(Color32::from_rgb(139, 92, 246)),
             MonetPaletteKind::Midnight => Self {
                 kind,
                 primary: Color32::from_rgb(226, 226, 230),
@@ -1396,9 +1459,13 @@ mod tests {
     #[test]
     fn every_palette_is_readable_and_layered() {
         // Retro is hidden from the picker (Konami code) but must still be readable.
-        for kind in MonetPaletteKind::ALL.into_iter().chain([MonetPaletteKind::Retro]) {
-            let t = MonetTheme::from_kind(kind);
-            assert_eq!(t.kind, kind);
+        let seeds = ["#8B5CF6", "#FF0000", "#FFFF00", "#00FF00", "#0000FF", "#FF00FF", "#000000", "#FFFFFF", "#808080", "#00FFFF"];
+        let themes = MonetPaletteKind::ALL
+            .into_iter()
+            .chain([MonetPaletteKind::Retro])
+            .map(|k| (format!("{:?}", k), MonetTheme::from_kind(k)))
+            .chain(seeds.iter().map(|s| (s.to_string(), MonetTheme::from_seed(super::super::custom_color::parse_hex(s).unwrap()))));
+        for (kind, t) in themes {
             for (fg, bg, what) in [
                 (t.on_surface, t.surface_container, "text"),
                 (t.on_surface_variant, t.surface_container_high, "secondary text"),

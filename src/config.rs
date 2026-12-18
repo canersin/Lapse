@@ -83,6 +83,8 @@ pub struct Config {
     pub dual_gpu: bool,
     pub game_gpu: String,
     pub theme_palette: String,
+    /// The color the "Custom" theme is grown from, as #RRGGBB.
+    pub theme_custom_color: String,
     /// "ram" keeps the replay buffer in memory, "disk" writes it to the save folder.
     pub replay_storage: String,
     /// When free memory runs low, move the replay buffer from RAM to disk.
@@ -481,6 +483,7 @@ impl Default for Config {
             dual_gpu: false,
             game_gpu: "Auto".into(),
             theme_palette: "Midnight".into(),
+            theme_custom_color: "#8B5CF6".into(),
             replay_storage: "ram".into(),
             low_memory_guard: true,
             separate_audio_tracks: true,

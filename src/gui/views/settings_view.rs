@@ -239,7 +239,7 @@ pub fn render_settings(
                         ui.add_space(14.0);
                         render_interface_card(ui, theme, config);
                         ui.add_space(14.0);
-                        render_appearance_tab(ui, theme, palette_kind);
+                        render_appearance_tab(ui, theme, palette_kind, config);
                     }
                     6 => render_updates_tab(ui, theme, config),
                     _ => render_advanced_tab(ui, theme, config, hardware),
@@ -2329,6 +2329,7 @@ fn render_appearance_tab(
     ui: &mut egui::Ui,
     theme: &MonetTheme,
     palette_kind: &mut MonetPaletteKind,
+    config: &mut Config,
 ) {
     m3_section_card(
         ui,
@@ -2415,8 +2416,72 @@ fn render_appearance_tab(
                         }
                     }
                 });
+
+            ui.add_space(14.0);
+            custom_color_row(ui, theme, palette_kind, config);
         },
     );
+}
+
+/// "Your own color": a color picker and a hex box; the whole theme is grown from it.
+/// Changing either switches to the custom theme.
+fn custom_color_row(ui: &mut egui::Ui, theme: &MonetTheme, palette_kind: &mut MonetPaletteKind, config: &mut Config) {
+    use crate::gui::theme::custom_color::{parse_hex, to_hex};
+    let selected = *palette_kind == MonetPaletteKind::Custom;
+    let current = parse_hex(&config.theme_custom_color).unwrap_or(MonetPaletteKind::Custom.swatch_color());
+    // What is typed stays while it isn't a valid color yet.
+    let text_id = egui::Id::new("custom_theme_hex");
+    let mut text: String = ui.data(|d| d.get_temp(text_id)).unwrap_or_else(|| to_hex(current));
+
+    let (bg, border) = if selected {
+        (theme.primary_container, Stroke::new(2.0_f32, theme.primary))
+    } else {
+        (theme.surface_container_high, Stroke::new(1.0_f32, theme.outline_variant))
+    };
+    let resp = egui::Frame::none()
+        .fill(bg)
+        .stroke(border)
+        .rounding(M3Shapes::MEDIUM)
+        .inner_margin(Margin::symmetric(12.0, 10.0))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width() - 4.0);
+            ui.horizontal_wrapped(|ui| {
+                let fg = if selected { theme.on_primary_container } else { theme.on_surface };
+                ui.vertical(|ui| {
+                    ui.label(RichText::new(t("Your own color")).size(13.0).strong().color(fg));
+                    ui.label(RichText::new(t("Pick any color or type its hex code; the theme is made from it.")).size(11.5).color(theme.on_surface_variant));
+                });
+                ui.add_space(12.0);
+                let mut color = current;
+                let picked = egui::color_picker::color_edit_button_srgba(ui, &mut color, egui::color_picker::Alpha::Opaque).changed();
+                ui.add_space(6.0);
+                let typed = ui.add(egui::TextEdit::singleline(&mut text).desired_width(90.0).char_limit(7).font(egui::TextStyle::Monospace));
+                let valid = parse_hex(&text);
+                if valid.is_none() {
+                    ui.label(RichText::new(t("e.g. #8B5CF6")).size(11.5).color(theme.error));
+                }
+                if !selected && m3_small_button_colored(ui, theme, t("Use"), theme.primary).clicked() {
+                    *palette_kind = MonetPaletteKind::Custom;
+                }
+                if picked {
+                    config.theme_custom_color = to_hex(color);
+                    text = to_hex(color);
+                    *palette_kind = MonetPaletteKind::Custom;
+                } else if typed.changed() {
+                    if let Some(c) = valid {
+                        config.theme_custom_color = to_hex(c);
+                        *palette_kind = MonetPaletteKind::Custom;
+                    }
+                } else if !typed.has_focus() && valid.map(to_hex).as_deref() != Some(config.theme_custom_color.as_str()) {
+                    // Left half-typed: show the color in use again.
+                    text = to_hex(current);
+                }
+            });
+        });
+    if !selected && resp.response.interact(egui::Sense::click()).clicked() {
+        *palette_kind = MonetPaletteKind::Custom;
+    }
+    ui.data_mut(|d| d.insert_temp(text_id, text));
 }
 
 

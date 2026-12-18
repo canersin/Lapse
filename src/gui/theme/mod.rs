@@ -1,4 +1,5 @@
 pub mod colors;
+pub mod custom_color;
 pub mod shapes;
 pub mod typography;
 

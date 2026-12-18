@@ -145,7 +145,7 @@ impl LapseApp {
         }
 
         let palette_kind = MonetPaletteKind::from_config_name(&config.theme_palette);
-        let theme = MonetTheme::from_kind(palette_kind);
+        let theme = MonetTheme::with_custom(palette_kind, &config.theme_custom_color);
         apply_theme(&cc.egui_ctx, &theme);
 
         let (outputs, inputs) = get_audio_devices();
@@ -347,7 +347,7 @@ impl eframe::App for LapseApp {
         crate::gui::i18n::set_language(&self.config.language);
         self.check_konami(ctx);
         self.check_hidden_king(ctx);
-        let target_theme = MonetTheme::from_kind(self.palette_kind);
+        let target_theme = MonetTheme::with_custom(self.palette_kind, &self.config.theme_custom_color);
         if self.theme != target_theme {
             self.theme = target_theme;
             apply_theme(ctx, &self.theme);

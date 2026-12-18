@@ -495,6 +495,7 @@ pub fn restarts_buffer(old: &Config, new: &Config) -> bool {
         let mut c = c.clone();
         let d = Config::default();
         c.theme_palette = d.theme_palette;
+        c.theme_custom_color = d.theme_custom_color;
         c.autostart = d.autostart;
         c.check_updates = d.check_updates;
         c.sidebar_width = d.sidebar_width;
