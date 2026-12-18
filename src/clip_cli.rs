@@ -197,7 +197,7 @@ fn request(input: &Path, start: f64, end: f64, preset: ExportPreset, edits: &Edi
             o
         })
         .collect();
-    ExportRequest { input: input.to_path_buf(), start, end, preset, audio: audio_for(input, edits), output, crop, overlays }
+    ExportRequest { effects: Default::default(), input: input.to_path_buf(), start, end, preset, audio: audio_for(input, edits), output, crop, overlays }
 }
 
 /// Runs the export to the end; returns the new file.

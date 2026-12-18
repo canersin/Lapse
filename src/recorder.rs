@@ -621,6 +621,11 @@ fn handle_saved_replay(shared: &Shared, base_save_path: &Path, saved: PathBuf) {
         };
         crate::utils::send_clip_notification(&summary, &body, final_path.clone());
     }
+    if crate::config::Config::load().is_ok_and(|c| c.copy_saves) {
+        if let Err(e) = crate::clipfile::copy_file(&final_path) {
+            eprintln!("[recorder] could not put the clip on the clipboard: {e}");
+        }
+    }
 
     if let Ok(marks) = shared.markers.lock() {
         let offsets = crate::markers::offsets_in_clip(&marks, saved_at, duration);

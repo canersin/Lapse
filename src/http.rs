@@ -110,6 +110,28 @@ pub fn post_file_auth(
     path: &Path,
     timeout_secs: u64,
 ) -> Result<serde_json::Value, Error> {
+    let mut headers = Vec::new();
+    if let Some((user, pass)) = auth {
+        let creds = format!("{}:{}", user, pass);
+        headers.push(("Authorization".to_string(), format!("Basic {}", base64_encode(creds.as_bytes()))));
+    }
+    let text = post_multipart(url, &headers, &[], field, path, timeout_secs)?;
+    if text.trim().is_empty() {
+        return Ok(serde_json::Value::Null);
+    }
+    serde_json::from_str(&text).map_err(|e| Error::Network(e.to_string()))
+}
+
+/// Sends `path` as a multipart/form-data upload (streamed from disk) with extra text
+/// fields and headers, and returns the answer as text.
+pub fn post_multipart(
+    url: &str,
+    headers: &[(String, String)],
+    fields: &[(String, String)],
+    file_field: &str,
+    path: &Path,
+    timeout_secs: u64,
+) -> Result<String, Error> {
     let file = std::fs::File::open(path)?;
     let size = file.metadata()?.len();
     let name = path.file_name().map(|n| n.to_string_lossy().replace('"', "")).unwrap_or_else(|| "file".into());
@@ -117,9 +139,13 @@ pub fn post_file_auth(
         "lapse{:x}",
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()
     );
-    let head = format!(
-        "--{boundary}\r\nContent-Disposition: form-data; name=\"{field}\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
-    );
+    let mut head = String::new();
+    for (k, v) in fields {
+        head.push_str(&format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n"));
+    }
+    head.push_str(&format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"{file_field}\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+    ));
     let tail = format!("\r\n--{boundary}--\r\n");
     let length = head.len() as u64 + size + tail.len() as u64;
     let body = Cursor::new(head.into_bytes()).chain(file).chain(Cursor::new(tail.into_bytes()));
@@ -127,16 +153,10 @@ pub fn post_file_auth(
         .post(url)
         .set("Content-Type", &format!("multipart/form-data; boundary={boundary}"))
         .set("Content-Length", &length.to_string());
-    if let Some((user, pass)) = auth {
-        let creds = format!("{}:{}", user, pass);
-        req = req.set("Authorization", &format!("Basic {}", base64_encode(creds.as_bytes())));
+    for (k, v) in headers {
+        req = req.set(k, v);
     }
-    let resp = req.send(body)?;
-    let text = resp.into_string()?;
-    if text.trim().is_empty() {
-        return Ok(serde_json::Value::Null);
-    }
-    serde_json::from_str(&text).map_err(|e| Error::Network(e.to_string()))
+    Ok(req.send(body)?.into_string()?)
 }
 
 /// Downloads `url` into `dest` and returns the file's SHA-256 as lowercase hex.

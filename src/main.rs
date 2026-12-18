@@ -18,6 +18,8 @@ mod denoise;
 mod discord;
 mod discord_rpc;
 mod easter;
+mod clipfile;
+mod effects;
 mod export;
 mod favorites;
 #[cfg(target_os = "linux")]
@@ -41,6 +43,7 @@ mod sound;
 pub mod streamable;
 pub mod tracks;
 mod tray;
+mod upload;
 pub mod update;
 mod utils;
 mod voice;

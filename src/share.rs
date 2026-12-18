@@ -149,7 +149,7 @@ fn preview_copy(path: &Path, filename: &str) -> Option<PathBuf> {
 fn share_copy(path: &Path, tracks: usize, preset: crate::export::ExportPreset, status: &str) -> Option<PathBuf> {
     let mut audio = crate::export::AudioMix::default();
     audio.init_tracks(&crate::tracks::load_for(path, tracks));
-    let req = crate::export::ExportRequest {
+    let req = crate::export::ExportRequest { effects: Default::default(),
         input: path.to_path_buf(),
         start: 0.0,
         end: crate::clip_index::probe_duration(path),

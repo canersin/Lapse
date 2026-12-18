@@ -423,6 +423,23 @@ pub fn render_timeline_sized(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut 
         }
     }
 
+    // Parts that the export cuts out: darkened and struck through.
+    for &(a, b) in &state.export.effects.cuts {
+        let r = Rect::from_x_y_ranges(x_of(a as f32)..=x_of(b as f32), strip.y_range());
+        if r.width() < 1.0 {
+            continue;
+        }
+        painter.rect_filled(r, 0.0, Color32::from_black_alpha(150));
+        let mut x = r.left() - r.height();
+        while x < r.right() {
+            let from = Pos2::new(x.max(r.left()), r.bottom() - (x.max(r.left()) - x));
+            let to_x = (x + r.height()).min(r.right());
+            painter.line_segment([from, Pos2::new(to_x, r.bottom() - (to_x - x))], Stroke::new(1.5_f32, theme.error.gamma_multiply(0.7)));
+            x += 10.0;
+        }
+        painter.rect_stroke(r, 0.0, Stroke::new(1.0_f32, theme.error));
+    }
+
     let x_in = x_of(state.trim_start.as_secs_f32());
     let x_out = x_of(state.trim_end.as_secs_f32());
 

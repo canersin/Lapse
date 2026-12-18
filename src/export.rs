@@ -634,6 +634,8 @@ pub struct ExportRequest {
     pub crop: Option<CropRect>,
     /// Text and image overlays, drawn after the crop.
     pub overlays: Vec<Overlay>,
+    /// Cut-out parts, speed and motion blur, applied in a first pass.
+    pub effects: crate::effects::Effects,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1782,6 +1784,9 @@ fn start_size(req: ExportRequest, target: SizeTarget) -> ExportJob {
 }
 
 pub fn start(req: ExportRequest) -> ExportJob {
+    if crate::effects::changes(req.start, req.end, &req.effects) && !matches!(req.preset, ExportPreset::Audio(_)) {
+        return start_with_effects(req);
+    }
     if let ExportPreset::Size(target) = req.preset {
         return start_size(req, target);
     }
@@ -1795,6 +1800,103 @@ pub fn start(req: ExportRequest) -> ExportJob {
         let scales: &[f64] = if limit.is_some() { &[1.0, 0.85, 0.7] } else { &[1.0] };
         scales.iter().map(|scale| build_args(&req, tracks, *scale, tmp)).collect()
     }, move |bytes| limit.map_or(true, |l| bytes <= l))
+}
+
+/// An export with effects: a first pass cuts, speeds up and blurs the selection into a
+/// near-lossless file next to the output, and the normal export then works on that.
+fn start_with_effects(req: ExportRequest) -> ExportJob {
+    let state = Arc::new(Mutex::new(ExportState::Running { fraction: 0.0, pass: 1 }));
+    let job = ExportJob { state: Arc::clone(&state), child: Arc::new(Mutex::new(None)) };
+    std::thread::spawn(move || {
+        let fx = req.effects.clone();
+        let out_len = crate::effects::output_duration(req.start, req.end, &fx);
+        if out_len < 0.1 {
+            *state.lock().unwrap() = ExportState::Failed("nothing is left after the cuts".into());
+            return;
+        }
+        let middle = req.output.with_file_name(format!(
+            ".{}.effects.mkv",
+            req.output.file_stem().unwrap_or_default().to_string_lossy()
+        ));
+        let tracks = audio_stream_count(&req.input);
+        let encoder = h264_encoder();
+        let mut codec = Vec::new();
+        let mut hw = Vec::new();
+        video_encode_args_for(encoder, &mut codec, &mut hw, Some(12), None);
+        let vaapi = !cfg!(windows) && encoder == H264Encoder::Vaapi;
+        let (input, from, to) = (req.input.clone(), req.start, req.end);
+        let first = run_job(out_len, middle.clone(), move |tmp| {
+            let mut args = crate::effects::effects_pass_args(&input, from, to, &fx, tracks, &codec, vaapi, tmp);
+            if vaapi {
+                let at = args.iter().position(|a| a == "-ss").unwrap_or(0);
+                args.splice(at..at, ["-vaapi_device".to_string(), "/dev/dri/renderD128".to_string()]);
+            }
+            vec![args]
+        }, |_| true);
+        // Forwards a pass's progress into this job's share of the bar; false once cancelled.
+        let follow = |inner: &ExportJob, from: f32, share: f32| -> Option<ExportState> {
+            loop {
+                let s = inner.state();
+                let mut outer = state.lock().unwrap();
+                if *outer == ExportState::Cancelled {
+                    inner.cancel();
+                    return None;
+                }
+                match s {
+                    ExportState::Running { fraction, pass } => {
+                        *outer = ExportState::Running { fraction: from + fraction * share, pass: pass.max(1) };
+                    }
+                    other => return Some(other),
+                }
+                drop(outer);
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        };
+        let names = crate::tracks::load_for(&req.input, 0);
+        match follow(&first, 0.0, 0.4) {
+            Some(ExportState::Done { .. }) => {}
+            Some(other) => {
+                let _ = std::fs::remove_file(&middle);
+                *state.lock().unwrap() = other;
+                return;
+            }
+            None => {
+                let _ = std::fs::remove_file(&middle);
+                return;
+            }
+        }
+        // The track names travel with the middle file, so the mix still knows them.
+        let names_file = crate::tracks::path_for_clip(&middle);
+        if names.len() == tracks {
+            if let Ok(json) = serde_json::to_vec_pretty(&names) {
+                let _ = std::fs::write(&names_file, json);
+            }
+        }
+        let map = |t: f64| crate::effects::output_time(req.start, req.end, &req.effects, t);
+        let overlays = req
+            .overlays
+            .iter()
+            .map(|o| Overlay { start: map(o.start), end: map(o.end), ..o.clone() })
+            .collect();
+        let second = start(ExportRequest {
+            input: middle.clone(),
+            start: 0.0,
+            end: out_len,
+            overlays,
+            crop: req.crop,
+            effects: crate::effects::Effects::default(),
+            preset: req.preset,
+            audio: req.audio.clone(),
+            output: req.output.clone(),
+        });
+        let result = follow(&second, 0.4, 0.6);
+        let _ = std::fs::remove_file(&middle);
+        let _ = std::fs::remove_file(&names_file);
+        if let Some(end) = result {
+            *state.lock().unwrap() = end;
+        }
+    });
+    job
 }
 
 /// Runs ffmpeg in the background with progress, cancel and a hidden temp file.
@@ -1954,7 +2056,7 @@ mod tests {
     use super::*;
 
     fn req(preset: ExportPreset) -> ExportRequest {
-        ExportRequest {
+        ExportRequest { effects: Default::default(),
             input: "/v/in.mp4".into(),
             start: 1.5,
             end: 11.5,
@@ -2349,7 +2451,7 @@ mod tests {
 
         for preset in ExportPreset::ALL.into_iter().chain([ExportPreset::Streamable, ExportPreset::Web]) {
             let out = dir.join(format!("out-{}.{}", preset.label(), preset.extension()));
-            let job = start(ExportRequest { input: input.clone(), start: 3.0, end: 9.0, preset, audio: AudioMix::default(), output: out.clone(), crop: None, overlays: Vec::new() });
+            let job = start(ExportRequest { effects: Default::default(), input: input.clone(), start: 3.0, end: 9.0, preset, audio: AudioMix::default(), output: out.clone(), crop: None, overlays: Vec::new() });
             let state = loop {
                 let s = job.state();
                 if !matches!(s, ExportState::Running { .. }) {
@@ -2364,6 +2466,44 @@ mod tests {
                 assert!(std::fs::metadata(&out).unwrap().len() <= limit);
             }
             eprintln!("{:?}: {:.2}s {:?}", preset, d, state);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore]
+    fn exports_with_effects() {
+        let dir = std::env::temp_dir().join(format!("lapse-fx-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let input = dir.join("in.mp4");
+        let ok = crate::utils::ffmpeg_cmd()
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=60:duration=20",
+                   "-f", "lavfi", "-i", "sine=f=440:d=20", "-f", "lavfi", "-i", "sine=f=880:d=20",
+                   "-map", "0", "-map", "1", "-map", "2", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac"])
+            .arg(&input)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok);
+        // 2..14 with 5..9 cut out = 8 s, at 2x = 4 s.
+        let fx = crate::effects::Effects { cuts: vec![(5.0, 9.0)], speed: 2.0, blur: 1 };
+        for preset in [ExportPreset::Fast, ExportPreset::Discord, ExportPreset::Size(SizeTarget::DEFAULT)] {
+            let out = dir.join(format!("fx-{}.mp4", preset.label()));
+            let job = start(ExportRequest { effects: fx.clone(), input: input.clone(), start: 2.0, end: 14.0, preset, audio: AudioMix::default(), output: out.clone(), crop: None, overlays: Vec::new() });
+            let state = loop {
+                let s = job.state();
+                if !matches!(s, ExportState::Running { .. }) {
+                    break s;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            };
+            assert!(matches!(state, ExportState::Done { .. }), "{:?}: {:?}", preset, state);
+            let d = crate::clip_index::probe_duration(&out);
+            assert!((d - 4.0).abs() < 0.3, "{:?} duration {}", preset, d);
+            assert_eq!(audio_stream_count(&out) > 0, true);
+            let leftovers: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains("effects")).collect();
+            assert!(leftovers.is_empty(), "{:?}", leftovers);
+            eprintln!("{:?}: {:.2}s", preset, d);
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2557,7 +2697,7 @@ mod tests {
         assert!(img_ok, "failed to generate test image");
 
         // 3. Export with one text and one image overlay
-        let req = ExportRequest {
+        let req = ExportRequest { effects: Default::default(),
             input: input_vid,
             start: 0.0,
             end: 2.0,
@@ -2645,7 +2785,7 @@ mod tests {
         assert!(ov_ok, "failed to generate test overlay video");
 
         // 4. Export with one GIF and one Video overlay
-        let req = ExportRequest {
+        let req = ExportRequest { effects: Default::default(),
             input: input_vid,
             start: 0.0,
             end: 2.0,

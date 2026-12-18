@@ -286,7 +286,7 @@ pub fn upload_or_shrink_as(key: PathBuf, file: PathBuf, duration_secs: f64) {
     }
     set(&key, UploadState::Shrinking);
     let output = crate::export::share_output(&file, crate::export::ExportPreset::Streamable);
-    let job = crate::export::start(crate::export::ExportRequest {
+    let job = crate::export::start(crate::export::ExportRequest { effects: Default::default(),
         input: file.clone(),
         start: 0.0,
         end: duration_secs.max(0.1),

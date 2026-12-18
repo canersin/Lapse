@@ -252,6 +252,8 @@ pub fn render_settings(
                         capture::render_discord(ui, theme, config);
                         ui.add_space(14.0);
                         render_streamable(ui, theme);
+                        ui.add_space(14.0);
+                        render_sharing(ui, theme, config);
                     }
                     5 => {
                         capture::render_language(ui, theme, config);
@@ -2177,6 +2179,30 @@ fn render_services_tab(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut Confi
             autostart_row(ui, theme, config);
         },
     );
+}
+
+fn render_sharing(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut Config) {
+    m3_section_card(ui, theme, Some(IconKind::Share), t("Quick sharing"), None, |ui| {
+        m3_setting_row(ui, theme, t("Copy every saved clip"), t("Puts each new clip on the clipboard as a file, so Ctrl+V drops it into a Discord chat."), |ui| {
+            m3_switch(ui, theme, &mut config.copy_saves);
+        });
+        m3_setting_row(ui, theme, t("Own uploader"), t("A ShareX custom uploader (.sxcu file) for \"Upload and copy link\". Leave empty to use catbox.moe."), |ui| {
+            crate::gui::components::text_field::m3_text_field(
+                ui,
+                theme,
+                &mut config.uploader,
+                crate::gui::components::text_field::TextFieldOpts { hint: "~/uploader.sxcu", width: Some(280.0), ..Default::default() },
+            );
+        });
+        let path = config.uploader.trim();
+        if !path.is_empty() {
+            let msg = match std::fs::read_to_string(crate::upload::uploader_path(path)).map_err(|e| e.to_string()).and_then(|t| crate::upload::parse_sxcu(&t)) {
+                Ok(u) => (format!("{} {}", t("Uploads go to"), if u.name.is_empty() { &u.request_url } else { &u.name }), theme.success),
+                Err(e) => (e, theme.error),
+            };
+            ui.label(RichText::new(msg.0).size(12.0).color(msg.1));
+        }
+    });
 }
 
 fn render_streamable(ui: &mut egui::Ui, theme: &MonetTheme) {

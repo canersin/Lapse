@@ -51,6 +51,10 @@ pub struct Config {
     pub hdr: bool,
     /// Discord webhook URL for "Send to Discord" in the trimmer.
     pub discord_webhook: String,
+    /// Put every saved clip on the clipboard as a file, ready to paste into a chat.
+    pub copy_saves: bool,
+    /// A ShareX custom uploader (.sxcu file) for "Upload and copy link"; empty means catbox.moe.
+    pub uploader: String,
     /// Show "<game> with Lapse" on the user's Discord profile while a game is open.
     pub discord_rpc: bool,
     /// Adds a "Get Lapse" button (to the GitHub page) to that Discord status.
@@ -457,6 +461,8 @@ impl Default for Config {
             audio_offset_ms: 0,
             hdr: false,
             discord_webhook: String::new(),
+            copy_saves: false,
+            uploader: String::new(),
             discord_rpc: false,
             discord_rpc_button: true,
             gamepad_hotkey: false,

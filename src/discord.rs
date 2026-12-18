@@ -78,7 +78,7 @@ pub fn send_or_shrink(path: PathBuf, webhook: String, duration_secs: f64) {
     use crate::export::{AudioMix, ExportPreset, ExportRequest, ExportState};
     set(&path, SendState::Shrinking);
     let output = crate::export::share_output(&path, ExportPreset::Discord);
-    let job = crate::export::start(ExportRequest {
+    let job = crate::export::start(ExportRequest { effects: Default::default(),
         input: path.clone(),
         start: 0.0,
         end: duration_secs.max(0.1),

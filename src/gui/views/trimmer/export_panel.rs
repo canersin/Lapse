@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::engine::{format_file_size, PlayerState};
+use super::format_time;
 use crate::export::{self, AudioFormat, AudioMix, CropAspect, CropRect, ExportJob, ExportPreset, ExportRequest, ExportState, SizeTarget};
 use crate::gui::components::number_field::{m3_number_field_u32, NumberOpts};
 use crate::gui::components::button::{m3_filled_button_sized, m3_outlined_button, m3_small_button};
@@ -29,6 +30,10 @@ pub enum PostExportAction {
     Streamable,
     LiveShare,
     CopyPath,
+    /// Put the exported file on the clipboard, to paste into a chat.
+    CopyFile,
+    /// Upload to catbox.moe or the user's own uploader and copy the link.
+    Upload,
 }
 
 pub struct ExportPanel {
@@ -49,6 +54,8 @@ pub struct ExportPanel {
     pub last_exported_bytes: u64,
     /// The size settings, kept while another format is picked.
     pub size_target: SizeTarget,
+    /// Cut-out parts, speed and motion blur.
+    pub effects: crate::effects::Effects,
 }
 
 impl Default for ExportPanel {
@@ -68,6 +75,7 @@ impl Default for ExportPanel {
             last_exported_path: None,
             last_exported_bytes: 0,
             size_target: SizeTarget::DEFAULT,
+            effects: crate::effects::Effects::default(),
         }
     }
 }
@@ -157,6 +165,166 @@ fn render_track_icon(
 
 /// Sound switches: game, microphone (+ 0..300% level with limiter) when recorded separately.
 /// Plus loudness normalization.
+fn effects_body(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) {
+    ui.spacing_mut().item_spacing.y = 8.0;
+
+    // 1. Speed
+    ui.label(
+        egui::RichText::new(t("Speed"))
+            .size(12.5)
+            .color(theme.on_surface_variant),
+    );
+    let mut speed = state.export.effects.speed;
+    let speed_options: &[(f32, &str)] = &[
+        (0.5, "0.5×"),
+        (1.0, "1×"),
+        (1.5, "1.5×"),
+        (2.0, "2×"),
+        (3.0, "3×"),
+        (4.0, "4×"),
+    ];
+    segmented(ui, theme, "fx_speed", &mut speed, speed_options, 52.0);
+    state.export.effects.speed = speed;
+
+    // 2. Motion blur
+    ui.label(
+        egui::RichText::new(t("Motion blur"))
+            .size(12.5)
+            .color(theme.on_surface_variant),
+    );
+    let blur_options: &[(u8, &str)] = &[
+        (0, t("Off")),
+        (1, t("Light")),
+        (2, t("Strong")),
+    ];
+    segmented(
+        ui,
+        theme,
+        "fx_blur",
+        &mut state.export.effects.blur,
+        blur_options,
+        80.0,
+    );
+    ui.label(
+        egui::RichText::new(t("Strongest on 120 or 144 fps recordings."))
+            .size(11.5)
+            .color(theme.outline),
+    );
+
+    // 3. Cut out
+    ui.label(
+        egui::RichText::new(t("Cut out"))
+            .size(12.5)
+            .color(theme.on_surface_variant),
+    );
+
+    let cut_id = egui::Id::new("fx_cut_from");
+    let pending_from: Option<f64> = ui.data_mut(|d| d.get_temp::<f64>(cut_id));
+
+    ui.horizontal(|ui| {
+        if let Some(from) = pending_from {
+            let now = state.current_time.as_secs_f64();
+            if m3_small_button(ui, theme, t("End cut here")).clicked() {
+                let (a, b) = if from <= now { (from, now) } else { (now, from) };
+                if (b - a) >= 0.1 {
+                    state.export.effects.cuts.push((a, b));
+                }
+                ui.data_mut(|d| d.remove::<f64>(cut_id));
+            }
+            if m3_small_button(ui, theme, t("Cancel")).clicked() {
+                ui.data_mut(|d| d.remove::<f64>(cut_id));
+            }
+            ui.label(
+                egui::RichText::new(format!(
+                    "{} {}",
+                    t("from"),
+                    format_time(std::time::Duration::from_secs_f64(from))
+                ))
+                .size(12.5)
+                .color(theme.on_surface),
+            );
+        } else {
+            let btn = m3_small_button(ui, theme, t("Start cut here"));
+            btn.clone().on_hover_text(t(
+                "Play or seek to where the boring part starts, press this, then go to where it ends.",
+            ));
+            if btn.clicked() {
+                let now = state.current_time.as_secs_f64();
+                ui.data_mut(|d| d.insert_temp(cut_id, now));
+            }
+        }
+    });
+
+    // 4. Existing cuts (display sorted, remove after loop)
+    let mut cuts_sorted = state.export.effects.cuts.clone();
+    cuts_sorted.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+
+    let mut indices_to_remove: Vec<usize> = Vec::new();
+    for (i, &(a, b)) in cuts_sorted.iter().enumerate() {
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new(format!(
+                    "{} – {}",
+                    format_time(std::time::Duration::from_secs_f64(a)),
+                    format_time(std::time::Duration::from_secs_f64(b))
+                ))
+                .size(12.5)
+                .color(theme.on_surface),
+            );
+            if m3_small_button(ui, theme, "×").clicked() {
+                indices_to_remove.push(i);
+            }
+        });
+    }
+
+    if !indices_to_remove.is_empty() {
+        // Map sorted indices back to original positions and remove descending
+        let mut orig_indices: Vec<usize> = indices_to_remove
+            .iter()
+            .map(|&si| {
+                let target = cuts_sorted[si];
+                state
+                    .export
+                    .effects
+                    .cuts
+                    .iter()
+                    .position(|c| (c.0 - target.0).abs() < f64::EPSILON && (c.1 - target.1).abs() < f64::EPSILON)
+                    .unwrap_or(0)
+            })
+            .collect();
+        orig_indices.sort_unstable();
+        orig_indices.dedup();
+        orig_indices.sort_unstable_by(|a, b| b.cmp(a));
+        for idx in orig_indices {
+            if idx < state.export.effects.cuts.len() {
+                state.export.effects.cuts.remove(idx);
+            }
+        }
+    }
+
+    // 5. Result length + reset
+    let speed_val = state.export.effects.speed;
+    let blur_val = state.export.effects.blur;
+    let cuts_empty = state.export.effects.cuts.is_empty();
+    if speed_val != 1.0 || blur_val > 0 || !cuts_empty {
+        let start = state.trim_start.as_secs_f64();
+        let end = state.trim_end.as_secs_f64();
+        let out_dur = crate::effects::output_duration(start, end, &state.export.effects);
+        ui.label(
+            egui::RichText::new(format!(
+                "{} {}",
+                t("Result length:"),
+                format_time(std::time::Duration::from_secs_f64(out_dur))
+            ))
+            .size(12.0)
+            .color(theme.primary),
+        );
+        if m3_small_button(ui, theme, t("Reset effects")).clicked() {
+            state.export.effects = crate::effects::Effects::default();
+        }
+    }
+}
+
 fn mixer_frame_id() -> egui::Id {
     egui::Id::new("sound_mixer_frame")
 }
@@ -487,6 +655,14 @@ pub fn after_export(ctx: &egui::Context, action: PostExportAction, source: &Path
             crate::streamable::copy_to_clipboard(&path_str);
             crate::utils::send_notification("Lapse", &t("Path copied"), "emblem-shared");
         }
+        PostExportAction::CopyFile => match crate::clipfile::copy_file(&path) {
+            Ok(()) => crate::utils::send_notification("Lapse", &t("Clip copied, paste it into a chat"), "emblem-shared"),
+            Err(e) => crate::utils::send_notification("Lapse", &format!("{}: {}", t("Couldn't copy the clip"), e), "dialog-error"),
+        },
+        PostExportAction::Upload => {
+            crate::utils::send_notification("Lapse", &t("Uploading the clip…"), "emblem-shared");
+            crate::upload::upload_and_copy_link(path);
+        }
         PostExportAction::SaveOnly => {
             let mut body = format!("Saved to {}", path.file_name().unwrap_or_default().to_string_lossy());
             if let Some(note) = crate::easter::length_note(duration) {
@@ -613,6 +789,30 @@ fn render_share_dropdown(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut Play
             .clicked()
         {
             export_for_live_share(state);
+        }
+
+        // Copy the file itself
+        if ui
+            .selectable_label(false, t("Copy clip"))
+            .on_hover_text(t("Exports the selection and puts the file on the clipboard, to paste into Discord or a file manager."))
+            .clicked()
+        {
+            if !state.export.job.as_ref().is_some_and(|j| j.is_running()) {
+                state.export.post_action = PostExportAction::CopyFile;
+                start_export(state);
+            }
+        }
+
+        // Upload and copy the link
+        if ui
+            .selectable_label(false, t("Upload and copy link"))
+            .on_hover_text(t("Exports the selection, uploads it to catbox.moe (or your own uploader from Settings > Services) and copies the link. Anyone with the link can watch."))
+            .clicked()
+        {
+            if !state.export.job.as_ref().is_some_and(|j| j.is_running()) {
+                state.export.post_action = PostExportAction::Upload;
+                start_export(state);
+            }
         }
 
         // Copy path
@@ -1096,6 +1296,10 @@ fn render_collapsible_sections(ui: &mut egui::Ui, theme: &MonetTheme, state: &mu
         } else {
             None
         };
+        let fx_badge = (!state.export.effects.is_plain()).then(|| t("On"));
+        collapsible_section(ui, theme, egui::Id::new("export_fx_section"), IconKind::Scissors, &t("Effects"), fx_badge, false, |ui| {
+            effects_body(ui, theme, state)
+        });
         // The sound panel of the new interface shows the same controls; don't repeat them.
         if mixer_shown(ui.ctx()) {
             return;
@@ -1160,7 +1364,7 @@ pub(super) use crate::gui::views::share_menu::webhook_url;
 fn start_export_req(state: &mut PlayerState, preset: ExportPreset, output: PathBuf) {
     state.pause();
     let overlays = state.export.overlays.clone();
-    let req = ExportRequest {
+    let req = ExportRequest { effects: state.export.effects.clone(),
         input: state.video_path.clone(),
         start: state.trim_start.as_secs_f64(),
         end: state.trim_end.as_secs_f64(),
