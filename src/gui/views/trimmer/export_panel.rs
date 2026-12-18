@@ -157,6 +157,101 @@ fn render_track_icon(
 
 /// Sound switches: game, microphone (+ 0..300% level with limiter) when recorded separately.
 /// Plus loudness normalization.
+fn mixer_frame_id() -> egui::Id {
+    egui::Id::new("sound_mixer_frame")
+}
+
+/// True when the sound panel was drawn in the last frame.
+fn mixer_shown(ctx: &egui::Context) -> bool {
+    let now = ctx.frame_nr();
+    ctx.data(|d| d.get_temp::<u64>(mixer_frame_id())).is_some_and(|f| f + 1 >= now)
+}
+
+/// Below this width the mixer stands its faders up side by side, as in a narrow column.
+const MIXER_UPRIGHT_BELOW: f32 = 420.0;
+
+/// The sound of the export as its own panel (new interface): a row per track when the
+/// panel is wide, upright faders side by side when it is a narrow column.
+pub fn mixer(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) {
+    ui.ctx().data_mut(|d| d.insert_temp(mixer_frame_id(), ui.ctx().frame_nr()));
+    let silent = state.silent_tracks.lock().map(|s| s.clone()).unwrap_or_default();
+    let audio = &mut state.export.audio;
+    if state.audio_tracks <= 1 || ui.available_width() >= MIXER_UPRIGHT_BELOW {
+        audio_row(ui, theme, audio, state.audio_tracks, &state.track_names, &silent);
+        return;
+    }
+    if audio.tracks.is_empty() {
+        audio.init_tracks(&state.track_names);
+    }
+    const FADER_H: f32 = 170.0;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(6.0, 10.0);
+        for (i, track) in audio.tracks.iter_mut().enumerate() {
+            if silent.get(i).copied().unwrap_or(false) {
+                continue;
+            }
+            let label = crate::tracks::track_label(&track.name);
+            ui.allocate_ui_with_layout(Vec2::new(62.0, FADER_H + 90.0), egui::Layout::top_down(egui::Align::Center), |ui| {
+                ui.set_width(62.0);
+                ui.label(RichText::new(format!("{:.0}%", track.volume * 100.0)).size(11.5).color(if track.enabled { theme.on_surface } else { theme.outline }));
+                fader(ui, theme, &mut track.volume, track.enabled, FADER_H, &label);
+                // On/off as a round button under the fader.
+                let (r, resp) = ui.allocate_exact_size(Vec2::splat(30.0), egui::Sense::click());
+                let fill = if track.enabled { theme.primary_container } else { theme.surface_container_highest };
+                ui.painter().circle_filled(r.center(), 14.0, if resp.hovered() { lerp_color(fill, theme.primary, 0.25) } else { fill });
+                render_track_icon(ui, theme, Rect::from_center_size(r.center(), Vec2::splat(16.0)), &track.name, &label);
+                if !track.enabled {
+                    ui.painter().line_segment([r.left_top() + Vec2::splat(8.0), r.right_bottom() - Vec2::splat(8.0)], Stroke::new(2.0_f32, theme.error));
+                }
+                if resp.on_hover_text(if track.enabled { t("Mute") } else { t("Unmute") }).clicked() {
+                    track.enabled = !track.enabled;
+                }
+                ui.add(egui::Label::new(RichText::new(&label).size(11.0).color(theme.on_surface_variant)).truncate(true));
+            });
+        }
+    });
+    if let Some(g) = audio.tracks.iter().find(|t| t.name == "game") {
+        audio.game = g.enabled;
+    }
+    if let Some(m) = audio.tracks.iter().find(|t| t.name == "mic") {
+        audio.mic = m.enabled;
+        audio.mic_volume = m.volume;
+    }
+    ui.add_space(6.0);
+    m3_switch_labeled(ui, theme, &mut audio.normalize, t("Even out loudness"))
+        .on_hover_text(t("Normalizes the volume so every clip is about as loud (EBU R128)."));
+}
+
+/// An upright volume fader, 0 to 300 %, with a mark at 100 %. Double-click resets it.
+fn fader(ui: &mut egui::Ui, theme: &MonetTheme, volume: &mut f32, enabled: bool, height: f32, label: &str) {
+    const MAX: f32 = 3.0;
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(36.0, height), egui::Sense::click_and_drag());
+    let track = Rect::from_center_size(rect.center(), Vec2::new(6.0, height - 14.0));
+    let y_of = |v: f32| track.bottom() - (v / MAX).clamp(0.0, 1.0) * track.height();
+    if resp.dragged() || resp.clicked() {
+        if let Some(p) = resp.interact_pointer_pos() {
+            *volume = ((track.bottom() - p.y) / track.height() * MAX).clamp(0.0, MAX);
+            // Snaps to 100 % near it.
+            if (*volume - 1.0).abs() < 0.06 {
+                *volume = 1.0;
+            }
+        }
+    }
+    if resp.double_clicked() {
+        *volume = 1.0;
+    }
+    let painter = ui.painter();
+    let accent = if enabled { theme.primary } else { theme.outline };
+    painter.rect_filled(track, 3.0, theme.surface_container_highest);
+    painter.rect_filled(Rect::from_min_max(egui::pos2(track.left(), y_of(*volume)), track.max), 3.0, accent.gamma_multiply(0.85));
+    let unity = y_of(1.0);
+    painter.line_segment([egui::pos2(rect.left() + 4.0, unity), egui::pos2(rect.right() - 4.0, unity)], Stroke::new(1.0_f32, theme.outline));
+    let knob = Rect::from_center_size(egui::pos2(rect.center().x, y_of(*volume)), Vec2::new(30.0, 12.0));
+    let hot = resp.hovered() || resp.dragged();
+    painter.rect_filled(knob, 6.0, if hot { theme.primary } else { theme.on_surface });
+    resp.on_hover_text(format!("{} {}", label, t("level in the export")));
+}
+
 fn audio_row(ui: &mut egui::Ui, theme: &MonetTheme, audio: &mut AudioMix, tracks: usize, track_names: &[String], silent: &[bool]) {
     if tracks == 0 {
         ui.label(RichText::new(t("This clip has no sound.")).size(12.0).color(theme.outline));
@@ -1001,6 +1096,10 @@ fn render_collapsible_sections(ui: &mut egui::Ui, theme: &MonetTheme, state: &mu
         } else {
             None
         };
+        // The sound panel of the new interface shows the same controls; don't repeat them.
+        if mixer_shown(ui.ctx()) {
+            return;
+        }
         collapsible_section(
             ui,
             theme,

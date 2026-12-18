@@ -58,6 +58,27 @@ pub fn slide_rect(ctx: &egui::Context, id: Id, target: Rect) -> Rect {
     Rect::from_min_size(Pos2::new(x, y), target.size())
 }
 
+/// Puts a spring that `slide_rect` / `spring_rect` animates at `rect`, at rest, so it
+/// moves on from there (a dropped card settles from where it was let go).
+pub fn spring_jump(ctx: &egui::Context, id: Id, rect: Rect) {
+    let state = SpringRectState {
+        left: rect.left(),
+        right: rect.right(),
+        top: rect.top(),
+        bottom: rect.bottom(),
+        v_left: 0.0,
+        v_right: 0.0,
+        v_top: 0.0,
+        v_bottom: 0.0,
+    };
+    ctx.data_mut(|d| d.insert_temp(id, state));
+}
+
+/// Forgets a spring, so its next use starts at its target.
+pub fn spring_forget(ctx: &egui::Context, id: Id) {
+    ctx.data_mut(|d| d.remove::<SpringRectState>(id));
+}
+
 /// Animates a [`Rect`] towards `target` with a damped spring per edge.
 /// The leading horizontal edge is stiffer than the trailing edge so sliding pills
 /// stretch slightly in motion and settle with a subtle wobble.

@@ -166,6 +166,78 @@ pub fn build_filmstrip_args(
     args
 }
 
+/// Bars across the timeline.
+const WAVE_BUCKETS: usize = 600;
+
+/// The loudness of the clip along its length (all audio tracks mixed), read in the
+/// background and drawn over the filmstrip.
+pub struct Waveform {
+    peaks: Arc<Mutex<Option<Vec<f32>>>>,
+}
+
+impl Waveform {
+    pub fn start(video: &Path) -> Self {
+        let peaks = Arc::new(Mutex::new(None));
+        let out = Arc::clone(&peaks);
+        let video = video.to_path_buf();
+        std::thread::spawn(move || {
+            if let Some(p) = read_peaks(&video) {
+                if let Ok(mut slot) = out.lock() {
+                    *slot = Some(p);
+                }
+            }
+        });
+        Self { peaks }
+    }
+
+    pub fn peaks(&self) -> Option<Vec<f32>> {
+        self.peaks.lock().ok().and_then(|p| p.clone())
+    }
+}
+
+/// Decodes the sound at a low rate as 16-bit mono and keeps each bucket's loudest sample.
+fn read_peaks(video: &Path) -> Option<Vec<f32>> {
+    let tracks = crate::export::audio_stream_count(video);
+    if tracks == 0 {
+        return None;
+    }
+    let mut cmd = crate::utils::ffmpeg_cmd();
+    cmd.args(["-v", "error", "-nostdin", "-i"]).arg(video);
+    if tracks > 1 {
+        let inputs: String = (0..tracks).map(|i| format!("[0:a:{}]", i)).collect();
+        cmd.args(["-filter_complex", &format!("{}amix=inputs={}:normalize=0[a]", inputs, tracks), "-map", "[a]"]);
+    } else {
+        cmd.args(["-map", "0:a:0"]);
+    }
+    cmd.args(["-vn", "-ac", "1", "-ar", "2000", "-f", "s16le", "pipe:1"]);
+    let out = cmd.stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    let samples: Vec<f32> = out.stdout.chunks_exact(2).map(|b| (i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).abs()).collect();
+    Some(bucket_peaks(&samples, WAVE_BUCKETS))
+}
+
+/// Loudest sample per bucket, scaled so the loudest bucket is 1 (square root, so quiet
+/// talking still shows).
+fn bucket_peaks(samples: &[f32], buckets: usize) -> Vec<f32> {
+    if samples.is_empty() || buckets == 0 {
+        return Vec::new();
+    }
+    let per = (samples.len() as f32 / buckets as f32).max(1.0);
+    let mut peaks: Vec<f32> = (0..buckets)
+        .map(|b| {
+            let from = (b as f32 * per) as usize;
+            let to = (((b + 1) as f32 * per) as usize).min(samples.len());
+            samples.get(from..to.max(from)).map_or(0.0, |s| s.iter().cloned().fold(0.0, f32::max))
+        })
+        .collect();
+    let top = peaks.iter().cloned().fold(0.0, f32::max);
+    if top > 0.0 {
+        for p in &mut peaks {
+            *p = (*p / top).sqrt();
+        }
+    }
+    peaks
+}
+
 /// Small preview frames along the clip, extracted in the background.
 pub struct Filmstrip {
     frames: Arc<Mutex<Vec<Option<PathBuf>>>>,
@@ -327,6 +399,27 @@ pub fn render_timeline_sized(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut 
             let frac = (tile.width() / tile.height() / aspect).min(1.0);
             let uv = Rect::from_min_max(Pos2::new(0.5 - frac / 2.0, 0.0), Pos2::new(0.5 + frac / 2.0, 1.0));
             egui::Image::new(format!("file://{}", path.display())).uv(uv).paint_at(ui, tile);
+        }
+    }
+
+    // The sound over the lower part of the pictures.
+    if let Some(peaks) = state.waveform.peaks().filter(|p| !p.is_empty()) {
+        let bars = (strip.width() / 3.0).max(1.0) as usize;
+        let bar_w = strip.width() / bars as f32;
+        let max_h = strip.height() * 0.55;
+        let shade = Rect::from_min_max(Pos2::new(strip.left(), strip.bottom() - max_h - 2.0), strip.max);
+        painter.rect_filled(shade, Rounding { nw: 0.0, ne: 0.0, sw: 8.0, se: 8.0 }, Color32::from_black_alpha(70));
+        for b in 0..bars {
+            let from = b * peaks.len() / bars;
+            let to = ((b + 1) * peaks.len() / bars).max(from + 1).min(peaks.len());
+            let level = peaks[from..to].iter().cloned().fold(0.0, f32::max);
+            let h = (level * max_h).max(1.0);
+            let x = strip.left() + b as f32 * bar_w;
+            painter.rect_filled(
+                Rect::from_min_max(Pos2::new(x + 0.5, strip.bottom() - h), Pos2::new(x + bar_w - 0.5, strip.bottom())),
+                1.0,
+                theme.primary.gamma_multiply(0.75),
+            );
         }
     }
 
@@ -615,5 +708,21 @@ mod tests {
         assert!(vaapi_args.contains(&"-hwaccel_device".to_string()));
         assert!(vaapi_args.contains(&"/dev/dri/renderD128".to_string()));
         assert!(vaapi_args.contains(&"scale=-2:120".to_string()));
+    }
+}
+
+#[cfg(test)]
+mod wave_tests {
+    use super::bucket_peaks;
+
+    #[test]
+    fn peaks_keep_the_loudest_sample_and_scale_to_one() {
+        let samples = [0.0, 0.1, 0.0, 0.25, 0.5, 0.0, 0.04, 0.0];
+        let p = bucket_peaks(&samples, 4);
+        assert_eq!(p.len(), 4);
+        assert!((p[2] - 1.0).abs() < 1e-6);
+        assert!((p[1] - (0.25f32 / 0.5).sqrt()).abs() < 1e-6);
+        assert!(bucket_peaks(&[], 4).is_empty());
+        assert_eq!(bucket_peaks(&[0.0; 3], 3), vec![0.0; 3]);
     }
 }

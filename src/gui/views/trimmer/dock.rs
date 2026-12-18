@@ -19,16 +19,19 @@ pub enum Panel {
     Preview,
     Cut,
     Export,
+    /// The export's sound: a row per track, or upright faders in a narrow column.
+    Sound,
 }
 
 impl PanelKind for Panel {
-    const ALL: &'static [Panel] = &[Panel::Preview, Panel::Cut, Panel::Export];
+    const ALL: &'static [Panel] = &[Panel::Preview, Panel::Cut, Panel::Export, Panel::Sound];
 
     fn title(self) -> &'static str {
         match self {
             Panel::Preview => "Preview",
             Panel::Cut => "Selection",
             Panel::Export => "Export",
+            Panel::Sound => "Audio",
         }
     }
 }
@@ -37,8 +40,9 @@ impl PanelKind for Panel {
 fn editor() -> DockState<Panel> {
     let mut dock = DockState::new(vec![Panel::Preview]);
     let tree = dock.main_surface_mut();
-    let [left, _] = tree.split_right(NodeIndex::root(), 0.72, vec![Panel::Export]);
+    let [left, right] = tree.split_right(NodeIndex::root(), 0.72, vec![Panel::Export]);
     tree.split_below(left, 0.8, vec![Panel::Cut]);
+    tree.split_below(right, 0.6, vec![Panel::Sound]);
     dock
 }
 
@@ -47,14 +51,15 @@ fn classic() -> DockState<Panel> {
     let mut dock = DockState::new(vec![Panel::Preview]);
     let tree = dock.main_surface_mut();
     let [_, below] = tree.split_below(NodeIndex::root(), 0.6, vec![Panel::Cut]);
-    tree.split_below(below, 0.3, vec![Panel::Export]);
+    let [_, rest] = tree.split_below(below, 0.3, vec![Panel::Export]);
+    tree.split_below(rest, 0.5, vec![Panel::Sound]);
     dock
 }
 
 /// The player on the left, the rest as tabs on the right.
 fn compact() -> DockState<Panel> {
     let mut dock = DockState::new(vec![Panel::Preview]);
-    dock.main_surface_mut().split_right(NodeIndex::root(), 0.66, vec![Panel::Export, Panel::Cut]);
+    dock.main_surface_mut().split_right(NodeIndex::root(), 0.66, vec![Panel::Export, Panel::Sound, Panel::Cut]);
     dock
 }
 
@@ -105,6 +110,7 @@ impl PanelPage<Panel> for Page<'_> {
             }
             Panel::Cut => seek(selection(ui, theme, state)),
             Panel::Export => self.open_other = export_panel::render_export_panel(ui, theme, state),
+            Panel::Sound => export_panel::mixer(ui, theme, state),
         }
     }
 }

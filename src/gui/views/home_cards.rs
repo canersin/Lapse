@@ -13,7 +13,7 @@ use crate::gui::components::button::{m3_filled_button_sized, m3_outlined_button,
 use crate::gui::components::dropdown::m3_dropdown_sized;
 use crate::gui::components::icon::{draw_vector_icon, IconKind};
 use crate::gui::components::logo::draw_lapse_logo_flipped;
-use crate::gui::components::motion::live_pill;
+use crate::gui::components::motion::{live_pill, slide_rect, spring_forget, spring_jump};
 use crate::gui::i18n::t;
 use crate::gui::theme::{M3Shapes, MonetTheme};
 use crate::gui::views::hotkey_view::format_hotkey;
@@ -139,10 +139,13 @@ impl Skyline {
 #[derive(Clone, Default)]
 struct Edit {
     on: bool,
-    /// The card being moved, and the card it would go in front of.
-    dragging: Option<Card>,
-    /// Rectangles of last frame's cards, to find the drop target.
-    rects: Vec<(Card, Rect)>,
+    /// The card being moved, and where in it the pointer grabbed it.
+    dragging: Option<(Card, Vec2)>,
+    /// Each card's place last frame, relative to the grid's corner: where the
+    /// pointer is over, and the heights the next layout starts from.
+    targets: Vec<(Card, Rect)>,
+    /// When the dragged card last swapped places, so it doesn't swap back and forth.
+    last_swap: f64,
 }
 
 fn status_card(ui: &mut egui::Ui, h: &mut Home<'_>) {
@@ -263,6 +266,37 @@ fn header(ui: &mut egui::Ui, theme: &MonetTheme, edit: &mut Edit, slots: &mut Ve
     changed
 }
 
+/// Draws one card in `rect` (its height is ignored; the card is as tall as its content)
+/// and returns where it ended up.
+fn draw_card(ui: &mut egui::Ui, h: &mut Home<'_>, card: Card, rect: Rect, lifted: bool) -> Rect {
+    let theme = h.theme;
+    let max = Rect::from_min_size(rect.min, Vec2::new(rect.width(), f32::INFINITY));
+    let mut child = ui.child_ui(max, egui::Layout::top_down(egui::Align::Min));
+    child.set_width(rect.width());
+    if lifted {
+        // A shadow under a card that is being carried.
+        child.painter().add(egui::epaint::Shadow { extrusion: 22.0, color: Color32::from_black_alpha(110) }.tessellate(
+            Rect::from_min_size(rect.min, Vec2::new(rect.width(), rect.height().max(60.0))),
+            M3Shapes::LARGE,
+        ));
+    }
+    if card.framed() {
+        egui::Frame::none()
+            .fill(if lifted { theme.surface_container_high } else { theme.surface_container })
+            .stroke(Stroke::new(1.0_f32, if lifted { theme.primary } else { theme.outline_variant }))
+            .rounding(M3Shapes::LARGE)
+            .inner_margin(Margin::same(18.0))
+            .show(&mut child, |ui| {
+                ui.set_width(ui.available_width());
+                card_body(ui, h, card);
+            })
+            .response
+            .rect
+    } else {
+        child.scope(|ui| card_body(ui, h, card)).response.rect
+    }
+}
+
 pub fn show(ui: &mut egui::Ui, h: &mut Home<'_>) {
     let theme = h.theme;
     let slots_id = egui::Id::new("home_cards_slots");
@@ -281,49 +315,50 @@ pub fn show(ui: &mut egui::Ui, h: &mut Home<'_>) {
         let origin = ui.cursor().min;
         let width = ui.available_width();
         let col_w = (width - GAP * (COLUMNS - 1) as f32) / COLUMNS as f32;
+        let pointer = ui.ctx().pointer_latest_pos();
         let mut sky = Skyline { tops: [0.0; COLUMNS as usize] };
-        let mut rects = Vec::new();
+        let mut targets = Vec::new();
         let mut resize: Option<(Card, u32)> = None;
         let mut hide: Option<Card> = None;
+        let mut carried: Option<(Card, Rect)> = None;
 
         for slot in slots.iter().filter(|s| !s.hidden) {
             // Narrow windows stack cards that would be too thin.
             let natural_w = col_w * slot.span as f32 + GAP * (slot.span - 1) as f32;
             let span = if natural_w < 260.0 { COLUMNS } else { slot.span };
             let (col, top) = sky.place(span);
-            let x = origin.x + col as f32 * (col_w + GAP);
             let w = span as f32 * col_w + (span - 1) as f32 * GAP;
-            let max = Rect::from_min_size(Pos2::new(x, origin.y + top), Vec2::new(w, f32::INFINITY));
-            let mut child = ui.child_ui(max, egui::Layout::top_down(egui::Align::Min));
-            child.set_width(w);
-            let rect = if slot.card.framed() {
-                egui::Frame::none()
-                    .fill(theme.surface_container)
-                    .stroke(Stroke::new(1.0_f32, theme.outline_variant))
-                    .rounding(M3Shapes::LARGE)
-                    .inner_margin(Margin::same(18.0))
-                    .show(&mut child, |ui| {
-                        ui.set_width(ui.available_width());
-                        card_body(ui, h, slot.card);
-                    })
-                    .response
-                    .rect
-            } else {
-                child.scope(|ui| card_body(ui, h, slot.card)).response.rect
-            };
-            sky.fill(col, span, rect.bottom() - origin.y + GAP);
-            rects.push((slot.card, rect));
+            let last_h = edit.targets.iter().find(|(c, _)| *c == slot.card).map_or(120.0, |(_, r)| r.height());
+            // Relative to the grid, so scrolling doesn't set the springs off.
+            let target = Rect::from_min_size(Pos2::new(col as f32 * (col_w + GAP), top), Vec2::new(w, last_h));
+            let moved = slide_rect(ui.ctx(), egui::Id::new(("home_card_pos", slot.card)), target).translate(origin.to_vec2());
 
-            if edit.on {
-                let dragged = edit.dragging == Some(slot.card);
-                dashed(ui, rect, if dragged { theme.outline } else { theme.primary });
-                // Moving: the whole card is the handle (drawn after it, so it wins).
+            let carrying = edit.dragging.map(|(c, _)| c) == Some(slot.card);
+            let rect = if carrying {
+                // Its place stays empty (outlined) while it rides under the pointer.
+                let hole = target.translate(origin.to_vec2());
+                ui.painter().rect_filled(hole, M3Shapes::LARGE, theme.primary.gamma_multiply(0.06));
+                dashed(ui, hole, theme.primary);
+                carried = Some((slot.card, hole));
+                hole
+            } else {
+                draw_card(ui, h, slot.card, moved, false)
+            };
+            let height = if carrying { last_h } else { rect.height() };
+            sky.fill(col, span, top + height + GAP);
+            targets.push((slot.card, Rect::from_min_size(target.min, Vec2::new(w, height))));
+
+            if edit.on && !carrying {
+                dashed(ui, rect, theme.primary);
+                // Moving: the whole card is the handle (registered after its content, so it wins).
                 let mover = ui.interact(rect, egui::Id::new(("home_card_move", slot.card)), Sense::drag());
                 if mover.hovered() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
                 }
                 if mover.drag_started() {
-                    edit.dragging = Some(slot.card);
+                    if let Some(p) = pointer {
+                        edit.dragging = Some((slot.card, p - rect.min));
+                    }
                 }
                 // Resizing: the right edge, snapping to columns.
                 let edge = Rect::from_x_y_ranges(rect.right() - 6.0..=rect.right() + 8.0, rect.y_range());
@@ -333,8 +368,9 @@ pub fn show(ui: &mut egui::Ui, h: &mut Home<'_>) {
                     ui.painter().rect_filled(Rect::from_center_size(Pos2::new(rect.right() + 1.0, rect.center().y), Vec2::new(4.0, 40.0)), 2.0, theme.primary);
                 }
                 if grip.dragged() {
-                    if let Some(p) = ui.ctx().pointer_latest_pos() {
-                        let cols = ((p.x - rect.left() + GAP) / (col_w + GAP)).round() as u32;
+                    if let Some(p) = pointer {
+                        let left = origin.x + col as f32 * (col_w + GAP);
+                        let cols = ((p.x - left + GAP) / (col_w + GAP)).round() as u32;
                         resize = Some((slot.card, cols.clamp(slot.card.spans().1, COLUMNS - col)));
                     }
                 }
@@ -350,27 +386,42 @@ pub fn show(ui: &mut egui::Ui, h: &mut Home<'_>) {
         }
         ui.allocate_rect(Rect::from_min_size(origin, Vec2::new(width, sky.height())), Sense::hover());
 
-        // Dropping a moved card in front of the card under the pointer.
-        if let Some(moving) = edit.dragging {
-            let pointer = ui.ctx().pointer_latest_pos();
-            let target = pointer.and_then(|p| edit.rects.iter().find(|(c, r)| *c != moving && r.contains(p)).map(|(c, _)| *c));
-            if let (Some(p), Some(target)) = (pointer, target) {
-                if let Some((_, r)) = edit.rects.iter().find(|(c, _)| *c == target) {
-                    ui.painter().rect_stroke(r.expand(5.0), M3Shapes::LARGE, Stroke::new(2.5_f32, theme.primary));
-                }
-                ui.painter().text(p + Vec2::new(14.0, 14.0), egui::Align2::LEFT_TOP, t(moving.title()), egui::FontId::proportional(14.0), theme.primary);
-            }
-            if ui.input(|i| i.pointer.any_released()) {
-                if let Some(target) = target {
-                    if let (Some(from), Some(_)) = (slots.iter().position(|s| s.card == moving), slots.iter().position(|s| s.card == target)) {
-                        let slot = slots.remove(from);
-                        let to = slots.iter().position(|s| s.card == target).unwrap_or(slots.len());
-                        slots.insert(to, slot);
-                        changed = true;
+        // The carried card: drawn last so it is on top, following the pointer on a
+        // spring (it lags and settles a little), and the others make room as it passes.
+        if let (Some((card, grab)), Some((_, hole))) = (edit.dragging, carried) {
+            let at = pointer.map_or(hole.min, |p| p - grab);
+            let follow = slide_rect(ui.ctx(), egui::Id::new(("home_card_carry", card)), Rect::from_min_size(at, hole.size()));
+            let drawn = draw_card(ui, h, card, follow, true);
+            // Keep the drag alive on the card that moved under the pointer.
+            ui.interact(drawn, egui::Id::new(("home_card_move", card)), Sense::drag());
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+
+            let now = ui.input(|i| i.time);
+            if let Some(p) = pointer {
+                let over = targets
+                    .iter()
+                    .find(|(c, r)| *c != card && r.translate(origin.to_vec2()).contains(p))
+                    .map(|(c, _)| *c);
+                if let Some(over) = over {
+                    if now - edit.last_swap > 0.25 {
+                        if let (Some(from), Some(to)) = (slots.iter().position(|s| s.card == card), slots.iter().position(|s| s.card == over)) {
+                            let moving = slots.remove(from);
+                            slots.insert(to, moving);
+                            edit.last_swap = now;
+                            changed = true;
+                        }
                     }
                 }
+            }
+            if ui.input(|i| i.pointer.any_released()) {
+                // Hand the spring back to the card's place, starting from where it was dropped.
+                spring_jump(ui.ctx(), egui::Id::new(("home_card_pos", card)), follow.translate(-origin.to_vec2()));
+                spring_forget(ui.ctx(), egui::Id::new(("home_card_carry", card)));
                 edit.dragging = None;
             }
+            ui.ctx().request_repaint();
+        } else if edit.dragging.is_some() && ui.input(|i| i.pointer.any_released()) {
+            edit.dragging = None;
         }
         if let Some((card, span)) = resize {
             if let Some(s) = slots.iter_mut().find(|s| s.card == card) {
@@ -386,11 +437,17 @@ pub fn show(ui: &mut egui::Ui, h: &mut Home<'_>) {
                 changed = true;
             }
         }
-        edit.rects = rects;
+        edit.targets = targets;
         ui.add_space(20.0);
     });
 
-    if changed {
+    if changed && edit.dragging.is_none() {
+        save(&slots);
+    } else if changed {
+        // Saved once the card is dropped.
+        ui.data_mut(|d| d.insert_temp(egui::Id::new("home_cards_unsaved"), true));
+    }
+    if edit.dragging.is_none() && ui.data_mut(|d| d.remove_temp::<bool>(egui::Id::new("home_cards_unsaved"))).unwrap_or(false) {
         save(&slots);
     }
     ui.data_mut(|d| {

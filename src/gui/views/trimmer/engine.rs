@@ -253,6 +253,7 @@ pub struct PlayerState {
     pub trim_end: Duration,
     pub export: ExportPanel,
     pub filmstrip: Filmstrip,
+    pub waveform: super::timeline::Waveform,
     /// Moments marked with the marker hotkey (s from the start).
     pub markers: Vec<crate::markers::Mark>,
     /// Loudest moments, once "Find highlights" finished.
@@ -462,6 +463,7 @@ impl PlayerState {
             trim_end: duration,
             export,
             filmstrip: Filmstrip::start(&path_for_strip, duration.as_secs_f64()),
+            waveform: super::timeline::Waveform::start(&path_for_strip),
             markers: crate::markers::load_for(&path_for_strip),
             highlights: Default::default(),
             active_drag: None,
