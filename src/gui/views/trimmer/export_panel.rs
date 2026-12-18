@@ -341,7 +341,9 @@ const MIXER_UPRIGHT_BELOW: f32 = 420.0;
 /// The sound of the export as its own panel (new interface): a row per track when the
 /// panel is wide, upright faders side by side when it is a narrow column.
 pub fn mixer(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) {
-    ui.ctx().data_mut(|d| d.insert_temp(mixer_frame_id(), ui.ctx().frame_nr()));
+    // Read outside `data_mut`: asking the context inside its own lock would hang the window.
+    let frame = ui.ctx().frame_nr();
+    ui.ctx().data_mut(|d| d.insert_temp(mixer_frame_id(), frame));
     let silent = state.silent_tracks.lock().map(|s| s.clone()).unwrap_or_default();
     let audio = &mut state.export.audio;
     if state.audio_tracks <= 1 || ui.available_width() >= MIXER_UPRIGHT_BELOW {

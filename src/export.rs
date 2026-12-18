@@ -2505,6 +2505,16 @@ mod tests {
             assert!(leftovers.is_empty(), "{:?}", leftovers);
             eprintln!("{:?}: {:.2}s", preset, d);
         }
+        // Cancelled during the effects pass: nothing is left behind.
+        let out = dir.join("fx-cancel.mp4");
+        let job = start(ExportRequest { effects: crate::effects::Effects { cuts: Vec::new(), speed: 0.5, blur: 2 }, input: input.clone(), start: 0.0, end: 20.0, preset: ExportPreset::Precise, audio: AudioMix::default(), output: out.clone(), crop: None, overlays: Vec::new() });
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        assert!(job.is_running());
+        job.cancel();
+        std::thread::sleep(std::time::Duration::from_millis(800));
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.contains("fx-cancel")).collect();
+        assert!(left.is_empty(), "{:?}", left);
+        assert_eq!(job.state(), ExportState::Cancelled);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

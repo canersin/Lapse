@@ -104,16 +104,18 @@ struct Edits {
     text_y: f32,
     volumes: Vec<(String, f32)>,
     normalize: bool,
+    effects: crate::effects::Effects,
 }
 
 impl Edits {
     fn any(&self) -> bool {
-        self.crop.is_some() || self.text.is_some() || !self.volumes.is_empty() || self.normalize
+        self.crop.is_some() || self.text.is_some() || !self.volumes.is_empty() || self.normalize || !self.effects.is_plain()
     }
 }
 
 /// Positional arguments, then `--crop 9:16|1:1|16:9`, `--text T`, `--text-pos top|middle|bottom`,
-/// `--volume TRACK=0..2` (repeatable; 0 leaves the track out) and `--normalize`.
+/// `--volume TRACK=0..2` (repeatable; 0 leaves the track out), `--normalize`,
+/// `--speed 0.5..4`, `--cut FROM-TO` (seconds in the clip, repeatable) and `--blur light|strong`.
 fn parse_edits(args: &[String]) -> Result<(Vec<String>, Edits), String> {
     let mut plain = Vec::new();
     let mut e = Edits { text_y: 0.88, ..Edits::default() };
@@ -149,6 +151,32 @@ fn parse_edits(args: &[String]) -> Result<(Vec<String>, Edits), String> {
                 e.volumes.push((name.to_string(), level.clamp(0.0, 2.0)));
             }
             "--normalize" => e.normalize = true,
+            "--speed" => {
+                let v = value()?;
+                let speed: f32 = v.trim_end_matches('x').parse().map_err(|_| format!("bad speed {}", v))?;
+                if !(0.5..=4.0).contains(&speed) {
+                    return Err("speed goes from 0.5 to 4".into());
+                }
+                e.effects.speed = speed;
+            }
+            "--cut" => {
+                let v = value()?;
+                let (a, b) = v.split_once('-').ok_or("use --cut FROM-TO (seconds)")?;
+                let a: f64 = a.parse().map_err(|_| format!("bad cut {}", v))?;
+                let b: f64 = b.parse().map_err(|_| format!("bad cut {}", v))?;
+                if b <= a {
+                    return Err(format!("the cut {} ends before it starts", v));
+                }
+                e.effects.cuts.push((a, b));
+            }
+            "--blur" => {
+                e.effects.blur = match value()?.as_str() {
+                    "light" | "1" => 1,
+                    "strong" | "2" => 2,
+                    "off" | "0" => 0,
+                    other => return Err(format!("unknown blur {} (light, strong, off)", other)),
+                }
+            }
             s if s.starts_with("--") => return Err(format!("unknown option {}", s)),
             _ => plain.push(a.clone()),
         }
@@ -197,7 +225,7 @@ fn request(input: &Path, start: f64, end: f64, preset: ExportPreset, edits: &Edi
             o
         })
         .collect();
-    ExportRequest { effects: Default::default(), input: input.to_path_buf(), start, end, preset, audio: audio_for(input, edits), output, crop, overlays }
+    ExportRequest { effects: edits.effects.clone(), input: input.to_path_buf(), start, end, preset, audio: audio_for(input, edits), output, crop, overlays }
 }
 
 /// Runs the export to the end; returns the new file.
@@ -332,6 +360,38 @@ pub fn discord(args: &[String]) -> anyhow::Result<bool> {
 
 /// `lapse streamable <clip> [<start> <end>] [edits]`: uploads to the Streamable account
 /// from the settings and prints the link.
+/// `lapse upload CLIP [START END] [edits]`: uploads to catbox.moe (or the uploader set in
+/// the settings) and prints the link.
+pub fn upload(args: &[String]) -> anyhow::Result<bool> {
+    let (plain, edits) = match parse_edits(args) {
+        Ok(v) => v,
+        Err(e) => return fail(e),
+    };
+    let (input, start, end, whole) = match clip_and_range(&plain) {
+        Ok(v) => v,
+        Err(e) => return fail(e),
+    };
+    let (file, temp) = if whole && !edits.any() {
+        (input.clone(), false)
+    } else {
+        println!("Making the clip...");
+        let out = crate::export::share_output(&input, ExportPreset::Web);
+        match run(request(&input, start, end, ExportPreset::Web, &edits, out)) {
+            Ok(file) => (file, true),
+            Err(e) => return fail(e),
+        }
+    };
+    println!("Uploading...");
+    let result = crate::upload::upload_with_settings(&file);
+    if temp {
+        crate::export::discard_share_temp(&file);
+    }
+    match result {
+        Ok(link) => ok(link),
+        Err(e) => fail(e),
+    }
+}
+
 pub fn streamable(args: &[String]) -> anyhow::Result<bool> {
     let (plain, edits) = match parse_edits(args) {
         Ok(v) => v,
@@ -482,6 +542,11 @@ mod tests {
         assert!(parse_edits(&s(&["a.mp4", "--volume", "mic"])).is_err());
         assert!(parse_edits(&s(&["a.mp4", "--text"])).is_err());
         assert!(parse_edits(&s(&["a.mp4", "--wat"])).is_err());
+        assert!(parse_edits(&s(&["a.mp4", "--speed", "9"])).is_err());
+        assert!(parse_edits(&s(&["a.mp4", "--cut", "5-3"])).is_err());
+        let (_, e) = parse_edits(&s(&["a.mp4", "--speed", "2x", "--cut", "3-5.5", "--blur", "light"])).unwrap();
+        assert_eq!(e.effects, crate::effects::Effects { cuts: vec![(3.0, 5.5)], speed: 2.0, blur: 1 });
+        assert!(e.any());
     }
 
     #[test]

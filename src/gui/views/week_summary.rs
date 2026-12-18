@@ -107,9 +107,11 @@ fn body(ui: &mut egui::Ui, theme: &MonetTheme, w: &WeekSummary, title: bool) {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 28.0;
             let stat = |ui: &mut egui::Ui, big: String, small: &str| {
+                // Unwrapped, so a narrow card moves a whole figure to the next line
+                // instead of breaking a game name into one letter per line.
                 ui.vertical(|ui| {
-                    ui.label(RichText::new(big).size(22.0).strong().color(theme.primary));
-                    ui.label(RichText::new(small).size(12.0).color(theme.on_surface_variant));
+                    ui.add(egui::Label::new(RichText::new(big).size(22.0).strong().color(theme.primary)).wrap(false));
+                    ui.add(egui::Label::new(RichText::new(small).size(12.0).color(theme.on_surface_variant)).wrap(false));
                 });
             };
             stat(ui, w.clips.to_string(), t("clips"));

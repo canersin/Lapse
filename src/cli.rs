@@ -62,6 +62,7 @@ pub fn handle_cli(args: &[String]) -> anyhow::Result<bool> {
         "preview" => crate::clip_cli::preview(&args[1..]),
         "discord" => crate::clip_cli::discord(&args[1..]),
         "streamable" => crate::clip_cli::streamable(&args[1..]),
+        "upload" => crate::clip_cli::upload(&args[1..]),
         "delete" | "rm" => crate::clip_cli::delete(&args[1..]),
         "rename" => crate::clip_cli::rename(&args[1..]),
         "favorite" | "star" => crate::clip_cli::favorite(&args[1..]),
@@ -1046,8 +1047,10 @@ fn print_help() {
     println!("  \x1b[1;36mstate\x1b[0m  Recorder state and the main settings as JSON");
     println!("  \x1b[1;36mset\x1b[0m <setting> <value>  Change one of those settings (replay_seconds, preset, mic, ...)");
     println!("      export options: --crop 9:16|1:1|16:9  --text T  --text-pos top|middle|bottom  --volume TRACK=0..2  --normalize");
+    println!("                      --speed 0.5..4  --cut FROM-TO (repeatable)  --blur light|strong");
     println!("  \x1b[1;36mdiscord\x1b[0m <clip> [<s> <e>] [options]  Send a clip to the Discord webhook from the settings");
     println!("  \x1b[1;36mstreamable\x1b[0m <clip> [<s> <e>] [options]  Upload a clip to Streamable and print the link");
+    println!("  \x1b[1;36mupload\x1b[0m <clip> [<s> <e>] [options]      Upload to catbox.moe (or your own uploader) and print the link");
     println!("  \x1b[1;36minfo\x1b[0m <clip>  Length, size and audio tracks as JSON");
     println!("  \x1b[1;36mpreview\x1b[0m <clip>  Make a small VP9 copy for playback");
     println!("  \x1b[1;36mrename\x1b[0m <clip> <name> | \x1b[1;36mdelete\x1b[0m <clip> | \x1b[1;36mfavorite\x1b[0m <clip>  Manage a clip in the clip folder");

@@ -182,20 +182,25 @@ pub fn uploader_path(setting: &str) -> std::path::PathBuf {
     }
 }
 
+/// Uploads `path` with the uploader picked in the settings (catbox.moe unless a ShareX
+/// uploader is set) and returns the link.
+pub fn upload_with_settings(path: &Path) -> Result<String, String> {
+    let uploader = crate::config::Config::load().map(|c| c.uploader).unwrap_or_default();
+    if uploader.trim().is_empty() {
+        upload_catbox(path, None)
+    } else {
+        std::fs::read_to_string(uploader_path(&uploader))
+            .map_err(|e| format!("can't read the uploader file: {e}"))
+            .and_then(|text| parse_sxcu(&text))
+            .and_then(|sxcu| upload_sxcu(&sxcu, path))
+    }
+}
+
 /// Uploads `path` in the background with the uploader picked in the settings (catbox.moe
 /// unless a ShareX uploader is set), copies the link and says so in a notification.
 pub fn upload_and_copy_link(path: std::path::PathBuf) {
     std::thread::spawn(move || {
-        let uploader = crate::config::Config::load().map(|c| c.uploader).unwrap_or_default();
-        let result = if uploader.trim().is_empty() {
-            upload_catbox(&path, None)
-        } else {
-            std::fs::read_to_string(uploader_path(&uploader))
-                .map_err(|e| format!("can't read the uploader file: {e}"))
-                .and_then(|text| parse_sxcu(&text))
-                .and_then(|sxcu| upload_sxcu(&sxcu, &path))
-        };
-        match result {
+        match upload_with_settings(&path) {
             Ok(link) => {
                 crate::streamable::copy_to_clipboard(&link);
                 crate::utils::send_notification("Lapse", &format!("Link copied: {link}"), "emblem-shared");

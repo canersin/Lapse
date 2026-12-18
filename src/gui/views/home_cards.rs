@@ -376,7 +376,8 @@ pub fn show(ui: &mut egui::Ui, h: &mut Home<'_>) {
                 }
                 // Hiding.
                 let x_rect = Rect::from_center_size(Pos2::new(rect.right() - 16.0, rect.top() + 16.0), Vec2::splat(24.0));
-                let x_resp = ui.interact(x_rect, egui::Id::new(("home_card_hide", slot.card)), Sense::click());
+                // Senses drags too, so the card's move handle under it doesn't take the press.
+                let x_resp = ui.interact(x_rect, egui::Id::new(("home_card_hide", slot.card)), Sense::click_and_drag());
                 ui.painter().circle_filled(x_rect.center(), 12.0, if x_resp.hovered() { theme.error_container } else { theme.surface_container_highest });
                 draw_vector_icon(ui.painter(), x_rect.center(), 10.0, IconKind::Close, theme.on_surface);
                 if x_resp.clicked() {
