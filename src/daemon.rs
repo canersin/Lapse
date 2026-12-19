@@ -269,7 +269,24 @@ pub fn run_daemon() -> anyhow::Result<()> {
     stop_legacy_daemon();
     crate::recorder::cleanup_orphan();
 
-    let config = Config::load()?;
+    #[allow(unused_mut)]
+    let mut config = Config::load()?;
+    // Sway, Hyprland and the like never pass global shortcuts on; read the keyboards
+    // instead, once, when Lapse can (the user may turn it off again).
+    #[cfg(target_os = "linux")]
+    if !config.keyboard_hotkeys && !config.keyboard_hotkeys_auto
+        && crate::hotkeys::reach::here_lacks_global_shortcuts()
+        && crate::hotkeys::reach::keyboards_readable()
+    {
+        let mut cfg = config.clone();
+        cfg.keyboard_hotkeys = true;
+        cfg.keyboard_hotkeys_auto = true;
+        if cfg.save().is_ok() {
+            eprintln!("Lapse: this desktop doesn't pass shortcuts on, so they're read from the keyboard");
+            config = cfg;
+        }
+    }
+
     let recorder = Arc::new(Mutex::new(Recorder::new(config.clone())));
 
     let denoiser: Arc<Mutex<Option<crate::denoise::Denoiser>>> = Arc::new(Mutex::new(None));

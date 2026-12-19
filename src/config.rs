@@ -122,6 +122,10 @@ pub struct Config {
     /// Linux Wayland: also catch shortcuts by reading the keyboards in /dev/input, for
     /// desktops whose shortcut portal never fires them (Hyprland, other wlroots).
     pub keyboard_hotkeys: bool,
+    /// Lapse already turned `keyboard_hotkeys` on by itself once (on a desktop that
+    /// doesn't pass shortcuts on), so turning it off again sticks.
+    #[serde(default)]
+    pub keyboard_hotkeys_auto: bool,
     /// Mouse buttons (middle and side buttons) bound to actions, read like the keyboards above.
     pub mouse_hotkeys: Vec<MouseHotkey>,
     /// Share: fall back to third-party SSH tunnels when Cloudflare doesn't work.
@@ -519,6 +523,7 @@ impl Default for Config {
             cleanup_old_days: 30,
             hotkey_backend: "auto".into(),
             keyboard_hotkeys: false,
+            keyboard_hotkeys_auto: false,
             mouse_hotkeys: Vec::new(),
             share_allow_ssh_fallback: false,
             language: default_language(),

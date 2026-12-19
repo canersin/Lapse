@@ -386,6 +386,34 @@ sudo usermod -aG input $USER
 
 Log out and in again afterwards.
 
+### Shortcuts on Sway, Hyprland and other Wayland desktops
+
+On X11 desktops (XFCE, Cinnamon, MATE...) shortcuts work everywhere. KDE
+Plasma and GNOME 48+ ask once whether Lapse may use them. If that question
+was dismissed, set the keys yourself under System Settings > Keyboard >
+Shortcuts > Lapse (KDE) or Settings > Keyboard > Keyboard Shortcuts (GNOME).
+Lapse's Hotkeys settings show a note with a button when KDE hasn't allowed
+them.
+
+Sway, Hyprland, niri, river and similar desktops don't pass shortcuts on to
+apps. There Lapse turns on **Read the keyboard directly** by itself when it
+can read `/dev/input`; it only compares keys with your shortcuts and stores
+nothing. If it can't, add yourself to the `input` group as above, then log
+out and in. Without that, shortcuts still work while a game (an X11/Proton
+window) or Lapse itself is in front.
+
+You can also bind keys in the desktop's own config to Lapse commands:
+`lapse save`, `lapse save-last 30`, `lapse screenshot`, `lapse mark`.
+
+```
+# Sway
+bindsym F10 exec lapse save
+bindsym Shift+F10 exec lapse save-last 30
+
+# Hyprland
+bind = , F10, exec, lapse save
+```
+
 ### Clip editor
 
 | Key | Action |

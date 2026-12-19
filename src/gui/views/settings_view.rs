@@ -1361,6 +1361,73 @@ fn hotkey_error_banner(ui: &mut egui::Ui, theme: &MonetTheme) {
     }
 }
 
+/// Why shortcuts may only work while a game (or Lapse) is in front, and the one step
+/// that fixes it: shown only when it applies.
+fn shortcut_reach_note(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut Config) {
+    if config.keyboard_hotkeys || cfg!(not(target_os = "linux")) {
+        return;
+    }
+    use crate::hotkeys::reach;
+    // Checked once a few seconds: KDE's file can change while Settings is open.
+    let id = egui::Id::new("shortcut_reach");
+    let now = ui.input(|i| i.time);
+    let (lacks, kde) = match ui.data(|d| d.get_temp::<(f64, bool, bool)>(id)) {
+        Some((at, l, k)) if now - at < 3.0 => (l, k),
+        _ => {
+            let v = (reach::here_lacks_global_shortcuts(), reach::kde_unapproved());
+            ui.data_mut(|d| d.insert_temp(id, (now, v.0, v.1)));
+            v
+        }
+    };
+    if !lacks && !kde {
+        return;
+    }
+    egui::Frame::none()
+        .fill(theme.secondary_container)
+        .rounding(M3Shapes::MEDIUM)
+        .inner_margin(Margin::symmetric(16.0, 10.0))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let text = |ui: &mut egui::Ui, s: &str| {
+                ui.label(RichText::new(s).color(theme.on_secondary_container).size(13.0));
+            };
+            ui.horizontal(|ui| {
+                m3_vector_icon(ui, IconKind::Info, 16.0, theme.on_secondary_container);
+                ui.add_space(6.0);
+                if kde {
+                    text(ui, t("KDE hasn't been allowed to pass these shortcuts on to Lapse, so they only work while a game or Lapse is in front."));
+                } else {
+                    text(ui, t("This desktop doesn't pass shortcuts on to apps, so they only work while a game or Lapse is in front."));
+                }
+            });
+            ui.add_space(6.0);
+            if kde {
+                if m3_outlined_button(ui, theme, t("Open KDE shortcut settings")).clicked() {
+                    let ok = std::process::Command::new("systemsettings").arg("kcm_keys").spawn().is_ok();
+                    if !ok {
+                        let _ = std::process::Command::new("kcmshell6").arg("kcm_keys").spawn();
+                    }
+                }
+                text(ui, t("Find Lapse in the list and give each action its key."));
+            } else if reach::keyboards_readable() {
+                if m3_outlined_button(ui, theme, t("Make them work everywhere")).clicked() {
+                    config.keyboard_hotkeys = true;
+                }
+                text(ui, t("Turns on \"Read the keyboard directly\": Lapse only compares keys with your shortcuts and stores nothing."));
+            } else {
+                text(ui, t("To make them work everywhere, run this once, then log out and back in:"));
+                ui.horizontal(|ui| {
+                    let cmd = "sudo usermod -aG input $USER";
+                    ui.label(RichText::new(cmd).monospace().size(13.0).color(theme.on_secondary_container));
+                    if m3_outlined_button(ui, theme, t("Copy")).clicked() {
+                        ui.output_mut(|o| o.copied_text = cmd.to_string());
+                    }
+                });
+            }
+        });
+    ui.add_space(8.0);
+}
+
 fn clips_folder_row(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut Config) {
     let save_path_str = config.save_path.to_string_lossy().to_string();
     m3_setting_row(ui, theme, t("Clips Storage Folder"), &save_path_str, |ui| {
@@ -1391,6 +1458,7 @@ fn render_hotkeys_tab(
         Some(t("Assign global hotkeys to save replays or toggle continuous recording")),
         |ui| {
             hotkey_error_banner(ui, theme);
+            shortcut_reach_note(ui, theme, config);
             hotkey_row(ui, theme, config, binding_hotkey, HotkeyEvent::SaveReplay,
                 t("Save Instant Replay Buffer"), t("Saves recent gameplay buffer to your clips library directory"));
             ui.separator();

@@ -513,6 +513,7 @@ pub fn restarts_buffer(old: &Config, new: &Config) -> bool {
         c.cleanup_old_days = d.cleanup_old_days;
         c.hotkey_backend = d.hotkey_backend;
         c.keyboard_hotkeys = d.keyboard_hotkeys;
+        c.keyboard_hotkeys_auto = d.keyboard_hotkeys_auto;
         c.share_allow_ssh_fallback = d.share_allow_ssh_fallback;
         c.language = d.language;
         c.first_run_done = d.first_run_done;

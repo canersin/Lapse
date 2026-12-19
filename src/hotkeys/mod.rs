@@ -4,6 +4,7 @@
 //! Events from both are merged and de-duplicated. A gamepad button combination can
 //! save a replay too (`gamepad`).
 
+pub mod reach;
 #[cfg(target_os = "linux")]
 mod gamepad;
 #[cfg(target_os = "linux")]

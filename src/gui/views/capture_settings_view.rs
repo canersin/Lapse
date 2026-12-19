@@ -481,17 +481,7 @@ pub fn render_hotkey_backend(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut
 
 /// Whether some keyboard event device can be opened for reading. Checked once: group
 /// membership only changes with a new login.
-fn keyboards_readable() -> bool {
-    static READABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *READABLE.get_or_init(|| {
-        std::fs::read_dir("/dev/input").is_ok_and(|entries| {
-            entries
-                .flatten()
-                .filter(|e| e.file_name().to_string_lossy().starts_with("event"))
-                .any(|e| std::fs::File::open(e.path()).is_ok())
-        })
-    })
-}
+use crate::hotkeys::reach::keyboards_readable;
 
 pub fn render_share_privacy(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut Config) {
     m3_section_card(
