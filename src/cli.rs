@@ -242,7 +242,7 @@ fn handle_start(open_gui: bool) -> anyhow::Result<bool> {
 fn handle_stop() -> anyhow::Result<bool> {
     match send_ipc(ipc::Command::Stop) {
         Some(ipc::Response::Ok) => {
-            println!("\x1b[1;32m[OK]\x1b[0m Background recording daemon stopped.");
+            println!("\x1b[1;32m[OK]\x1b[0m Recording stopped; Lapse keeps running (start again with: lapse replay).");
         }
         Some(ipc::Response::Error(e)) => {
             eprintln!("\x1b[1;31m[ERROR]\x1b[0m Daemon returned error: {}", e);
@@ -1026,7 +1026,7 @@ fn print_help() {
     println!("Usage: lapse <command> [options]\n");
     println!("Commands:");
     println!("  \x1b[1;36mstart\x1b[0m [--no-gui]      Start the background recording daemon");
-    println!("  \x1b[1;36mstop\x1b[0m                  Stop the background daemon");
+    println!("  \x1b[1;36mstop\x1b[0m                  Stop the replay buffer or recording (Lapse keeps running)");
     println!("  \x1b[1;36mclip\x1b[0m, \x1b[1;36msave\x1b[0m            Save rolling gameplay replay buffer immediately");
     println!("  \x1b[1;36msave-last\x1b[0m [seconds]   Save only the last seconds (default from settings), keep the buffer");
     println!("  \x1b[1;36mscreenshot\x1b[0m            Save a PNG of the recorded monitor");
