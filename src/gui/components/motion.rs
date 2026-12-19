@@ -76,6 +76,13 @@ pub fn slide_rect(ctx: &egui::Context, id: Id, target: Rect) -> Rect {
     Rect::from_min_size(Pos2::new(x, y), target.size())
 }
 
+/// `slide_rect` measured from `origin` (the corner of what the highlight sits in), so
+/// when that moves as a whole (scrolling, a resized window) the highlight moves with it
+/// at once and only a new selection slides.
+pub fn slide_rect_in(ctx: &egui::Context, id: Id, target: Rect, origin: Pos2) -> Rect {
+    slide_rect(ctx, id, target.translate(-origin.to_vec2())).translate(origin.to_vec2())
+}
+
 /// Puts a spring that `slide_rect` / `spring_rect` animates at `rect`, at rest, so it
 /// moves on from there (a dropped card settles from where it was let go).
 pub fn spring_jump(ctx: &egui::Context, id: Id, rect: Rect) {
@@ -390,6 +397,18 @@ mod spring_tests {
         assert_eq!(super::spring_params(0.0).0, 1.0);
         assert!(super::spring_params(1.0).0 < 0.3);
         assert_eq!(super::spring_params(7.0), super::spring_params(1.0));
+    }
+
+    #[test]
+    fn a_scrolled_highlight_stays_on_its_option() {
+        let ctx = egui::Context::default();
+        let id = Id::new("scrolled");
+        let option = Rect::from_min_size(Pos2::new(40.0, 4.0), Vec2::new(80.0, 28.0));
+        for scroll in [0.0, 30.0, 75.0, 140.0] {
+            let origin = Pos2::new(300.0, 500.0 - scroll);
+            let r = slide_rect_in(&ctx, id, option.translate(origin.to_vec2()), origin);
+            assert_eq!(r, option.translate(origin.to_vec2()));
+        }
     }
 
     #[test]

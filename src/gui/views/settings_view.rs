@@ -175,7 +175,7 @@ pub fn render_settings(
                     }
                     if let Some(target) = active_rect {
                         // Kept inside the bar, so a far jump squashes against its end.
-                        let pill = slide_rect(ui.ctx(), tab_id.with("pill"), target).intersect(ui.min_rect());
+                        let pill = crate::gui::components::motion::slide_rect_in(ui.ctx(), tab_id.with("pill"), target, ui.min_rect().min).intersect(ui.min_rect());
                         ui.painter().set(
                             pill_slot,
                             egui::Shape::Rect(egui::epaint::RectShape::new(
@@ -2579,12 +2579,22 @@ fn render_interface_card(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut Con
         );
         if config.wobbly_motion {
             m3_setting_row(ui, theme, t("Bounce"), t("How much selections bounce before they settle."), |ui| {
+                let mut pct = (config.wobble_amount * 100.0).round() as u32;
+                let before = pct;
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new(t("A little")).size(12.0).color(theme.on_surface_variant));
-                    ui.add(egui::Slider::new(&mut config.wobble_amount, 0.0..=1.0).show_value(false));
-                    ui.label(egui::RichText::new(t("A lot")).size(12.0).color(theme.on_surface_variant));
+                    let mut v = pct as f64;
+                    let slider = crate::gui::components::slider::SliderOpts { log: false, step: 1.0 };
+                    if crate::gui::components::slider::m3_slider(ui, theme, &mut v, 0.0..=100.0, 170.0, slider).changed() {
+                        pct = v.round() as u32;
+                    }
+                    ui.add_space(8.0);
+                    let opts = crate::gui::components::number_field::NumberOpts { suffix: "%", speed: 0.5, width: 76.0, ..Default::default() };
+                    crate::gui::components::number_field::m3_number_field_u32(ui, theme, "wobble_pct", &mut pct, 0..=100, opts);
                 });
-            });
+                if pct != before {
+                    config.wobble_amount = pct as f32 / 100.0;
+                }
+            })
         }
         m3_setting_row(
             ui,
