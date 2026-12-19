@@ -251,18 +251,34 @@ pub(super) fn controls_section(ui: &mut egui::Ui, h: &mut Home<'_>) {
     let is_replay = status.map(|s| s.mode == "Replay").unwrap_or(false);
     let available_w = ui.available_width();
     let card_spacing = 10.0;
-    // Four in a row when they fit, fewer (and wrapping) in a narrow panel.
-    let per_row = ((available_w + card_spacing) / (150.0 + card_spacing)).floor().clamp(1.0, 4.0);
-    let card_width = ((available_w - card_spacing * (per_row - 1.0)) / per_row).max(120.0);
+    // Four in a row when they fit, fewer in a narrow panel. Each card gets a fixed slot
+    // (a wrapping row decided by fractions of a pixel, so the last card kept jumping
+    // down and back up as the scrollbar came and went), and the number per row only
+    // goes up again once there is clearly room, for the same reason.
+    let fits = |w: f32| ((w + card_spacing) / (150.0 + card_spacing)).floor().clamp(1.0, 4.0);
+    let per_row_id = egui::Id::new("home_controls_per_row");
+    let before: f32 = ui.data(|d| d.get_temp(per_row_id)).unwrap_or(4.0);
+    let per_row = if fits(available_w) > before { fits(available_w - 24.0).max(before) } else { fits(available_w) };
+    ui.data_mut(|d| d.insert_temp(per_row_id, per_row));
+    let card_width = ((available_w - card_spacing * (per_row - 1.0)) / per_row).floor();
+    let rows = (4.0 / per_row).ceil();
+    let card_h = 68.0;
+    let (block, _) = ui.allocate_exact_size(Vec2::new(available_w, rows * card_h + (rows - 1.0) * card_spacing), egui::Sense::hover());
+    let mut next = 0usize;
+    let mut slot = |ui: &mut egui::Ui| {
+        let (col, row) = ((next as f32) % per_row, ((next as f32) / per_row).floor());
+        next += 1;
+        let min = block.min + Vec2::new(col * (card_width + card_spacing), row * (card_h + card_spacing));
+        ui.child_ui(egui::Rect::from_min_size(min, Vec2::new(card_width, card_h)), egui::Layout::left_to_right(egui::Align::Min))
+    };
 
     let mut toggle_mic = false;
     let mut toggle_desktop = false;
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = Vec2::splat(card_spacing);
+    {
 
         let (rep_st, rep_active) = if is_replay { (t("BUFFER ACTIVE"), true) } else { (t("OFF"), false) };
         render_expressive_stat_card(
-            ui,
+            &mut slot(ui),
             theme,
             IconKind::Timer,
             t("Replay Buffer"),
@@ -280,7 +296,7 @@ pub(super) fn controls_section(ui: &mut egui::Ui, h: &mut Home<'_>) {
 
         let (rec_st, rec_active) = if is_continuous { (t("RECORDING"), true) } else { (t("READY"), false) };
         render_expressive_stat_card(
-            ui,
+            &mut slot(ui),
             theme,
             IconKind::RecordDot,
             t("Continuous Rec"),
@@ -298,7 +314,7 @@ pub(super) fn controls_section(ui: &mut egui::Ui, h: &mut Home<'_>) {
 
         let (mic_st, mic_active) = if *mic_enabled { (t("ACTIVE"), true) } else { (t("MUTED"), false) };
         render_expressive_stat_card(
-            ui,
+            &mut slot(ui),
             theme,
             IconKind::Mic,
             t("Microphone"),
@@ -312,7 +328,7 @@ pub(super) fn controls_section(ui: &mut egui::Ui, h: &mut Home<'_>) {
 
         let (aud_st, aud_active) = if *desktop_audio_enabled { (t("ACTIVE"), true) } else { (t("MUTED"), false) };
         render_expressive_stat_card(
-            ui,
+            &mut slot(ui),
             theme,
             IconKind::Audio,
             t("Desktop Audio"),
@@ -323,7 +339,7 @@ pub(super) fn controls_section(ui: &mut egui::Ui, h: &mut Home<'_>) {
                 toggle_desktop = true;
             },
         );
-    });
+    }
 
     if toggle_mic {
         *mic_enabled = !*mic_enabled;

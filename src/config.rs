@@ -182,6 +182,9 @@ pub struct Config {
     /// Springy motion when a selection moves (tabs, menus, option rows).
     #[serde(default = "default_true")]
     pub wobbly_motion: bool,
+    /// How much it bounces, 0.0 to 1.0.
+    #[serde(default = "default_wobble_amount")]
+    pub wobble_amount: f32,
     /// Where the menu sits in the new interface.
     pub sidebar_side: SidebarSide,
     /// A clip still playing when you leave the editor keeps playing small.
@@ -549,6 +552,7 @@ impl Default for Config {
             mpv_preview: true,
             beta_ui: false,
             wobbly_motion: true,
+            wobble_amount: 0.5,
             sidebar_side: SidebarSide::Left,
             mini_player: MiniPlayer::default(),
         }
@@ -840,4 +844,8 @@ mod tests {
         clear_load_error();
         assert_eq!(load_error(), None);
     }
+}
+
+fn default_wobble_amount() -> f32 {
+    0.5
 }

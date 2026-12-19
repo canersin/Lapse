@@ -112,6 +112,12 @@ impl HotkeyManager {
         }
     }
 
+    /// A shortcut that came in another way (from the GUI window); a copy of the same
+    /// press from a global backend within 400 ms is dropped.
+    pub fn inject(&self, event: HotkeyEvent) {
+        let _ = self.merged_tx.send(event);
+    }
+
     pub fn register_from_config(&self, cfg: &Config) {
         #[cfg(target_os = "linux")]
         {

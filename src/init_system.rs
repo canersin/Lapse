@@ -31,10 +31,15 @@ mod linux {
         if std::env::current_exe().map(|p| p.starts_with("/nix/store")).unwrap_or(false) {
             return "lapse".to_string();
         }
+        // install.sh's copy for this user, so a build run straight from a source folder
+        // (cargo's target/) never ends up starting at login.
+        let user_copy = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/bin/lapse")).filter(|p| p.is_file());
         if Path::new("/usr/local/bin/Lapse").exists() {
             "/usr/local/bin/Lapse".to_string()
         } else if Path::new("/usr/bin/Lapse").exists() {
             "/usr/bin/Lapse".to_string()
+        } else if let Some(p) = user_copy {
+            p.to_string_lossy().to_string()
         } else {
             std::env::current_exe()
                 .map(|p| p.to_string_lossy().to_string())
@@ -63,7 +68,10 @@ mod linux {
     }
 
     fn sync_xdg_desktop(home_path: &Path, exe: &str, enable: bool) {
-        let autostart_dir = home_path.join(".config/autostart");
+        // $XDG_CONFIG_HOME/autostart (the XDG rule), so a Lapse run with its own config
+        // folder (a test) leaves the real login entry alone.
+        let config_home = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home_path.join(".config"));
+        let autostart_dir = config_home.join("autostart");
         let desktop_file = autostart_dir.join("lapse.desktop");
         if enable {
             let _ = std::fs::create_dir_all(&autostart_dir);

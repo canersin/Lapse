@@ -14,6 +14,9 @@ pub enum Command {
     /// Mark this moment for the trimmer timeline.
     Mark,
     CaptureHotkeys(bool),
+    /// A shortcut pressed while Lapse's own window has the keyboard (the desktop may not
+    /// pass global shortcuts on to Lapse then).
+    Hotkey(crate::hotkeys::HotkeyEvent),
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
@@ -332,6 +335,10 @@ fn handle_command(
             } else {
                 Response::Error("Busy".into())
             }
+        }
+        Command::Hotkey(event) => {
+            hotkey_manager.inject(event);
+            Response::Ok
         }
         Command::CaptureHotkeys(enable) => {
             if let Ok(mut cap) = hotkey_capture.lock() {

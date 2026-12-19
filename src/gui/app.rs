@@ -316,6 +316,7 @@ impl eframe::App for LapseApp {
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         crate::gui::components::motion::set_wobbly(self.config.wobbly_motion);
+        crate::gui::components::motion::set_wobble_amount(self.config.wobble_amount);
         // vsync is off, so every input event repaints at once: a 1000 Hz mouse while
         // scrolling or resizing meant ~1000 frames a second. Cap the frame rate instead.
         let since = self.last_frame.elapsed();
@@ -349,6 +350,7 @@ impl eframe::App for LapseApp {
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
         crate::gui::i18n::set_language(&self.config.language);
         self.check_konami(ctx);
+        self.own_window_shortcuts(ctx);
         self.check_hidden_king(ctx);
         let target_theme = MonetTheme::with_custom(self.palette_kind, &self.config.theme_custom_color);
         if self.theme != target_theme {
@@ -913,6 +915,31 @@ impl LapseApp {
         }
     }
 
+    /// Lapse's shortcuts while its own window has the keyboard. Desktops that only pass
+    /// global shortcuts on after approval (KDE's portal) or only from X11 windows don't
+    /// deliver them here, so F10 in Lapse itself did nothing.
+    fn own_window_shortcuts(&mut self, ctx: &egui::Context) {
+        if self.binding_hotkey.is_some() {
+            return;
+        }
+        let typing = ctx.memory(|m| m.focus()).is_some_and(|id| egui::text_edit::TextEditState::load(ctx, id).is_some());
+        if typing {
+            return;
+        }
+        for (event, code, mods) in self.config.hotkey_bindings() {
+            let Some(key) = egui_key(code) else { continue };
+            let want = egui::Modifiers { alt: mods & 1 != 0, ctrl: mods & 2 != 0, shift: mods & 4 != 0, command: mods & 2 != 0, mac_cmd: false };
+            let hit = ctx.input(|i| {
+                i.events.iter().any(|e| matches!(e, egui::Event::Key { key: k, pressed: true, repeat: false, modifiers, .. }
+                    if *k == key && modifiers.alt == want.alt && modifiers.ctrl == want.ctrl && modifiers.shift == want.shift))
+            });
+            // The logo key isn't reported by egui; such shortcuts are left to the desktop.
+            if hit && mods & 8 == 0 {
+                dispatch_ipc(ipc::Command::Hotkey(event));
+            }
+        }
+    }
+
     /// Konami code toggles the hidden Retro Terminal palette.
     fn check_konami(&mut self, ctx: &egui::Context) {
         if ctx.wants_keyboard_input() || self.binding_hotkey.is_some() {
@@ -1001,5 +1028,24 @@ impl LapseApp {
                 _ => {}
             }
         }
+    }
+}
+
+/// The egui key for a shortcut's key code (F10, KeyA, Digit1, ...).
+fn egui_key(code: global_hotkey::hotkey::Code) -> Option<egui::Key> {
+    let name = format!("{:?}", code);
+    let name = name.strip_prefix("Key").or_else(|| name.strip_prefix("Digit")).unwrap_or(&name);
+    egui::Key::from_name(name)
+}
+
+#[cfg(test)]
+mod shortcut_tests {
+    use global_hotkey::hotkey::Code;
+
+    #[test]
+    fn shortcut_keys_map_to_egui_keys() {
+        assert_eq!(super::egui_key(Code::F10), Some(eframe::egui::Key::F10));
+        assert_eq!(super::egui_key(Code::KeyK), Some(eframe::egui::Key::K));
+        assert_eq!(super::egui_key(Code::Digit5), Some(eframe::egui::Key::Num5));
     }
 }

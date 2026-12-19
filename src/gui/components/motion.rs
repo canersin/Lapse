@@ -47,6 +47,24 @@ pub fn wobbly() -> bool {
     WOBBLY.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// How much the springy motion bounces, 0.0 (barely) to 1.0 (a lot); 0.5 is the default.
+static WOBBLE_AMOUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f00_0000); // 0.5
+
+pub fn set_wobble_amount(amount: f32) {
+    WOBBLE_AMOUNT.store(amount.clamp(0.0, 1.0).to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+fn wobble_amount() -> f32 {
+    f32::from_bits(WOBBLE_AMOUNT.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// Spring damping and the stiffness of the leading / trailing edge for an amount.
+/// 0.5 gives the original feel (0.6, 420, 230).
+fn spring_params(amount: f32) -> (f32, f32, f32) {
+    let a = amount.clamp(0.0, 1.0);
+    (1.0 - 0.8 * a, 300.0 + 240.0 * a, 300.0 - 140.0 * a)
+}
+
 /// Moves a selection highlight to `target`: springy when that setting is on,
 /// otherwise a plain ease.
 pub fn slide_rect(ctx: &egui::Context, id: Id, target: Rect) -> Rect {
@@ -99,21 +117,22 @@ pub fn spring_rect(ctx: &egui::Context, id: Id, target: Rect) -> Rect {
     };
 
     let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0).max(0.0);
-    // Under 1 so it overshoots: about 10% of the distance, then a short wobble.
-    let ratio = 0.6_f32;
+    // Damping under 1 overshoots (at the default about 10% of the distance, then a
+    // short wobble); the leading edge is stiffer, so a moving pill stretches a little.
+    let (ratio, lead, trail) = spring_params(wobble_amount());
     let dx = target.center().x - 0.5 * (s.left + s.right);
     let (k_left, k_right) = if dx > 0.5 {
-        (230.0_f32, 420.0_f32)
+        (trail, lead)
     } else if dx < -0.5 {
-        (420.0_f32, 230.0_f32)
+        (lead, trail)
     } else {
         (300.0_f32, 300.0_f32)
     };
     let dy = target.center().y - 0.5 * (s.top + s.bottom);
     let (k_top, k_bottom) = if dy > 0.5 {
-        (230.0_f32, 420.0_f32)
+        (trail, lead)
     } else if dy < -0.5 {
-        (420.0_f32, 230.0_f32)
+        (lead, trail)
     } else {
         (300.0_f32, 300.0_f32)
     };
@@ -363,6 +382,15 @@ pub fn live_pill(ui: &mut egui::Ui, theme: &MonetTheme, text: &str, color: Color
 #[cfg(test)]
 mod spring_tests {
     use super::*;
+
+    #[test]
+    fn bounce_amount_keeps_the_old_feel_in_the_middle() {
+        assert_eq!(super::spring_params(0.5), (0.6, 420.0, 230.0));
+        // Least: critically damped, no overshoot; most: much less damping.
+        assert_eq!(super::spring_params(0.0).0, 1.0);
+        assert!(super::spring_params(1.0).0 < 0.3);
+        assert_eq!(super::spring_params(7.0), super::spring_params(1.0));
+    }
 
     #[test]
     fn pill_overshoots_a_little_then_settles_on_the_tab() {
