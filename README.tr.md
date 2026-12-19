@@ -603,11 +603,11 @@ Ayarlar > Servisler > Discord > **Profilimde göster** açıkken, Lapse
 bilgisayarındaki Discord uygulamasına hangi oyunu oynadığını söyler:
 
 - Durum satırında ve üye listesinde "Counter-Strike 2 with Lapse" yazar.
-- Profil kartında oyunun kapağı görünür (Steam oyunlarında), köşesinde Lapse logosu olur; ne kadar süredir oynadığını ve bu oyunda kaç klip kaydettiğini gösterir.
+- Profil kartında oyunun kapağı görünür, köşesinde Lapse logosu olur; ne kadar süredir oynadığını ve bu oyunda kaç klip kaydettiğini gösterir.
 - Lapse GitHub sayfasını açan bir **Get Lapse** düğmesi var, aynı ayardan kapatılabilir.
 - Açık bir oyun yokken hiçbir şey gösterilmez.
 
-Bu, bilgisayarındaki Discord'un yerel bağlantısı üzerinden çalışır; Lapse tarafında hesap, token ya da internet erişimi devreye girmez. Discord uygulamasının (native, Flatpak, Snap ya da Vesktop) açık olması gerekir.
+Bu, bilgisayarındaki Discord'un yerel bağlantısı üzerinden çalışır; Lapse tarafında hesap ya da token devreye girmez. Discord uygulamasının (native, Flatpak, Snap ya da Vesktop) açık olması gerekir. Kapağı bulmak için Lapse oyunun adını Steam'de, Discord'un herkese açık oyun listesinde (bir hafta saklanır) ve Lutris'te arar; başka bir şey gönderilmez.
 
 ## Otomatik klip
 

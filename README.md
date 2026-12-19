@@ -654,13 +654,15 @@ With Settings > Services > Discord > **Show on my profile** on, Lapse tells
 the Discord app on your computer what you are playing:
 
 - The status line and the member list read "Counter-Strike 2 with Lapse".
-- The profile card shows the game's cover (for Steam games) with the Lapse logo in its corner, how long you have been playing, and how many clips you saved in this game.
+- The profile card shows the game's cover with the Lapse logo in its corner, how long you have been playing, and how many clips you saved in this game.
 - A **Get Lapse** button that opens the Lapse GitHub page can be turned off under the same setting.
 - Nothing is shown while no game is open.
 
-This goes through Discord's local connection on your computer; no account,
-token or internet access is involved on Lapse's side. The Discord app
-(native, Flatpak, Snap or Vesktop) must be running.
+This goes through Discord's local connection on your computer; no account
+or token is involved on Lapse's side. The Discord app (native, Flatpak, Snap
+or Vesktop) must be running. To find the cover, Lapse looks the game's name up
+in Steam, in Discord's public list of games (kept for a week) and on Lutris;
+nothing else is sent.
 
 ## Automatic clips
 

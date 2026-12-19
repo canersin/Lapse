@@ -54,8 +54,9 @@ pub fn get_json(url: &str, query: &[(&str, &str)], timeout_secs: u64) -> Result<
     for (k, v) in query {
         req = req.query(k, v);
     }
-    let text = req.call()?.into_string()?;
-    serde_json::from_str(&text).map_err(|e| Error::Network(e.to_string()))
+    // into_string stops at 10 MB; Discord's list of games is larger than that.
+    let reader = std::io::Read::take(req.call()?.into_reader(), 64 * 1024 * 1024);
+    serde_json::from_reader(reader).map_err(|e| Error::Network(e.to_string()))
 }
 
 

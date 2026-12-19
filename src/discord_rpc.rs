@@ -199,12 +199,39 @@ fn cover_from_store(body: &Value) -> Option<String> {
 }
 
 /// Cover for any game: its Steam art when it is installed through Steam, else the icon
-/// from Discord's own list of games, else Steam art found by the name.
+/// from Discord's own list of games, else Steam art found by the name, else Lutris's
+/// cover (Minecraft, Fortnite and Roblox are on neither Steam nor have a Discord icon).
 fn cover_for(game: &str, discord: Option<&DiscordGame>) -> Option<String> {
     if let Some(id) = crate::hardware::steam::app_id_for_name(game) {
         return Some(steam_cover(id));
     }
-    discord.and_then(|d| d.icon.clone()).or_else(|| steam_search(game).map(steam_cover))
+    discord
+        .and_then(|d| d.icon.clone())
+        .or_else(|| steam_search(game).map(steam_cover))
+        .or_else(|| lutris_cover(game))
+}
+
+/// Lutris's page name for a game: "League of Legends" -> "league-of-legends".
+fn lutris_slug(game: &str) -> String {
+    let mut slug = String::new();
+    for c in game.chars().flat_map(char::to_lowercase) {
+        if c.is_alphanumeric() {
+            slug.push(c);
+        } else if !slug.is_empty() && !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    slug.trim_end_matches('-').to_string()
+}
+
+/// The cover of a game in Lutris's database (no key needed), looked up by its page name.
+fn lutris_cover(game: &str) -> Option<String> {
+    let slug = lutris_slug(game);
+    if slug.is_empty() {
+        return None;
+    }
+    let body = crate::http::get_json(&format!("https://lutris.net/api/games/{slug}"), &[], 6).ok()?;
+    body["coverart"].as_str().or_else(|| body["banner_url"].as_str()).filter(|u| u.starts_with("https://")).map(str::to_string)
 }
 
 /// A game in Discord's list: its application id and icon.
@@ -436,6 +463,24 @@ pub fn start(recorder: Arc<Mutex<Recorder>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lutris_page_names() {
+        assert_eq!(super::lutris_slug("League of Legends"), "league-of-legends");
+        assert_eq!(super::lutris_slug("Counter-Strike: Global Offensive"), "counter-strike-global-offensive");
+        assert_eq!(super::lutris_slug("  Minecraft "), "minecraft");
+    }
+
+    /// Needs the internet: `cargo test covers_for_games_off_steam -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn covers_for_games_off_steam() {
+        for game in ["Minecraft", "Fortnite", "Roblox"] {
+            let cover = super::cover_for(game, super::discord_game(game).as_ref());
+            println!("{game}: {cover:?}");
+            assert!(cover.is_some());
+        }
+    }
 
     #[test]
     fn presence_names_the_game() {
