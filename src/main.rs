@@ -28,6 +28,8 @@ mod focus;
 mod markers;
 mod merge;
 mod notes;
+#[cfg(all(target_os = "linux", feature = "overlay"))]
+mod overlay;
 mod gui;
 mod hardware;
 mod highlights;

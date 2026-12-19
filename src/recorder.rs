@@ -632,6 +632,8 @@ fn handle_saved_replay(shared: &Shared, base_save_path: &Path, saved: PathBuf) {
             None => "Lapse - Replay Saved".to_string(),
         };
         crate::utils::send_clip_notification(&summary, &body, final_path.clone());
+        #[cfg(feature = "overlay")]
+        crate::overlay::show_saved(summary.trim_start_matches("Lapse - "), &shown);
     }
     if crate::config::Config::load().is_ok_and(|c| c.copy_saves) {
         if let Err(e) = crate::clipfile::copy_file(&final_path) {

@@ -33,6 +33,11 @@ egui_dock = "0.11"
 egui_extras = { version = "0.26", features = ["all_loaders"] }
 nnnoiseless = { version = "0.5", default-features = false }
 
+[features]
+# Experimental "clip saved" box over games (wlr-layer-shell). Off in every release
+# build; try it with `cargo build --release --features overlay`.
+overlay = []
+
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = "5"
 signal-hook = "0.3"
