@@ -518,7 +518,7 @@ Ayarların iki görünümü var. **Basit** çoğu kişinin ihtiyacı olanları g
 
 - **Dil**: İngilizce veya Türkçe.
 - Pencere için **renk paleti** veya **Kendi rengin**: herhangi bir renk seç, tema ondan oluşturulur, her zaman okunabilir kalır.
-- **Yeni arayüz (beta)**: kartlı ana sayfa ve panellerden oluşan klip düzenleyici. Bir panelin sekmesini sürükleyerek taşıyabilir, yan yana koyabilir veya sekme olarak üst üste koyabilirsin. **Menü konumu** menüyü pencerenin herhangi bir kenarına koyar.
+- **Yeni arayüz (beta)**: kartlı ana sayfa ve panellerden oluşan klip düzenleyici. Ana sayfada **Düzenle** ile kartları sürükleyebilirsin: bir kartı başka bir kartın sol ya da sağ kenarına bırakırsan aynı satıra geçerler (en fazla üç), üstüne ya da altına bırakırsan kendi satırına geçer. Düzenleyicide bir panelin sekmesini sürükleyerek taşıyabilir, yan yana koyabilir veya sekme olarak üst üste koyabilirsin. **Menü konumu** menüyü pencerenin herhangi bir kenarına koyar.
 - **Yay animasyonları** ve ne kadar **Zıplasın**.
 - **Düzenleyici kapandıktan sonra oynamaya devam etsin**: oynayan bir klip Lapse'te **Bir köşede**, kendi **Bir pencerede** oynamaya devam eder ya da **Kapalı** olur.
 

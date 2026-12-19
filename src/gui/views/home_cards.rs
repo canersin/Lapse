@@ -1,7 +1,7 @@
-//! The home page of the new interface (beta): cards that place themselves on a
-//! 12-column grid, each as wide as the user wants and as tall as its content. In
-//! "Edit" mode the cards can be dragged to a new place, made wider or narrower by
-//! their right edge, hidden, and added back. The arrangement is saved.
+//! The home page of the new interface (beta): cards in rows on a 12-column grid, each
+//! as tall as its content. In "Edit" mode a card can be dropped on another card's left
+//! or right side to share its row (up to three in a row), or above or below it to get
+//! a row of its own; cards can be hidden and added back. The arrangement is saved.
 
 use std::path::PathBuf;
 
@@ -55,38 +55,141 @@ impl Card {
     }
 }
 
-/// A card's place in the order. Widths aren't saved: they follow the window (`spans`).
-/// Files from before keep a `span` field, which is ignored.
+/// A card's place in the order. `beside`: on the same row as the shown card before it.
+/// Files from before keep a `span` field, which is ignored, and have no `beside`.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 struct Slot {
     card: Card,
     hidden: bool,
+    #[serde(default)]
+    beside: Option<bool>,
 }
+
+const MAX_IN_ROW: usize = 3;
 
 fn default_slots() -> Vec<Slot> {
-    Card::ALL.iter().map(|&card| Slot { card, hidden: false }).collect()
+    let mut slots: Vec<Slot> = Card::ALL.iter().map(|&card| Slot { card, hidden: false, beside: None }).collect();
+    group_like_before(&mut slots);
+    slots
 }
 
-/// Columns (of 12) for each shown card: the wide ones take a full row, the clips leave
-/// a third beside them for the small cards, and small cards without the clips share a
-/// row. A narrow window stacks everything.
-fn spans(shown: &[Card], width: f32) -> Vec<u32> {
-    let small = shown.iter().filter(|c| c.small()).count() as u32;
-    let recent = shown.contains(&Card::Recent);
-    shown
-        .iter()
-        .map(|c| match c {
-            _ if width < 900.0 => COLUMNS,
-            Card::Recent if small > 0 => 8,
-            c if c.small() && recent => 4,
-            c if c.small() => COLUMNS / small,
-            _ => COLUMNS,
-        })
-        .collect()
+/// For arrangements without rows (and the default): the small cards sit beside the
+/// clips, as they did when widths were automatic.
+fn group_like_before(slots: &mut [Slot]) {
+    let mut row_has_recent = false;
+    let mut in_row = 0;
+    for s in slots.iter_mut().filter(|s| !s.hidden) {
+        let join = s.card.small() && row_has_recent && in_row < MAX_IN_ROW;
+        s.beside = Some(join);
+        if join {
+            in_row += 1;
+        } else {
+            row_has_recent = s.card == Card::Recent;
+            in_row = 1;
+        }
+    }
 }
 
-/// A saved arrangement, repaired: missing cards appended, repeats dropped.
+/// The shown cards, row by row.
+fn rows(slots: &[Slot]) -> Vec<Vec<Card>> {
+    let mut rows: Vec<Vec<Card>> = Vec::new();
+    for s in slots.iter().filter(|s| !s.hidden) {
+        match rows.last_mut() {
+            Some(row) if s.beside == Some(true) && row.len() < MAX_IN_ROW => row.push(s.card),
+            _ => rows.push(vec![s.card]),
+        }
+    }
+    rows
+}
+
+/// Columns (of 12) for the cards of a row: the clips count double. A narrow window
+/// stacks everything.
+fn spans(row: &[Card], width: f32) -> Vec<u32> {
+    if width < 900.0 {
+        return vec![COLUMNS; row.len()];
+    }
+    let weight = |c: &Card| if *c == Card::Recent { 2 } else { 1 };
+    let total: u32 = row.iter().map(weight).sum();
+    let mut spans: Vec<u32> = row.iter().map(|c| (COLUMNS * weight(c) + total / 2) / total).collect();
+    let used: u32 = spans.iter().sum();
+    if let Some(last) = spans.last_mut() {
+        *last = (*last + COLUMNS).saturating_sub(used).max(1);
+    }
+    spans
+}
+
+/// Where a dragged card goes, relative to the card it is dropped on.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Drop {
+    Left,
+    Right,
+    Above,
+    Below,
+}
+
+/// The drop place for a pointer at `p` over a card at `r`: its outer quarters put the
+/// card beside it (when there is room in the row), the rest above or below its row.
+fn drop_zone(r: Rect, p: Pos2, side_ok: bool) -> Drop {
+    let x = (p.x - r.left()) / r.width().max(1.0);
+    match () {
+        _ if side_ok && x < 0.25 => Drop::Left,
+        _ if side_ok && x > 0.75 => Drop::Right,
+        _ if p.y < r.center().y => Drop::Above,
+        _ => Drop::Below,
+    }
+}
+
+/// Moves `card` next to `target`.
+fn move_card(slots: &mut Vec<Slot>, card: Card, target: Card, zone: Drop) {
+    if card == target {
+        return;
+    }
+    let Some(from) = slots.iter().position(|s| s.card == card) else { return };
+    let mut moving = slots.remove(from);
+    // The card after it starts the row if this one did.
+    if moving.beside != Some(true) {
+        if let Some(next) = slots[from..].iter_mut().find(|s| !s.hidden) {
+            if next.beside == Some(true) {
+                next.beside = Some(false);
+            }
+        }
+    }
+    let Some(t) = slots.iter().position(|s| s.card == target) else {
+        slots.insert(from.min(slots.len()), moving);
+        return;
+    };
+    let shown: Vec<usize> = (0..slots.len()).filter(|&i| !slots[i].hidden).collect();
+    let pos = shown.iter().position(|&i| i == t).unwrap_or(0);
+    let row_start = shown[..=pos].iter().rev().find(|&&i| slots[i].beside != Some(true)).copied().unwrap_or(t);
+    let row_end = shown[pos + 1..].iter().take_while(|&&i| slots[i].beside == Some(true)).last().copied().unwrap_or(t);
+    match zone {
+        Drop::Left => {
+            moving.beside = slots[t].beside;
+            slots[t].beside = Some(true);
+            slots.insert(t, moving);
+        }
+        Drop::Right => {
+            moving.beside = Some(true);
+            slots.insert(t + 1, moving);
+        }
+        Drop::Above => {
+            moving.beside = Some(false);
+            slots.insert(row_start, moving);
+        }
+        Drop::Below => {
+            moving.beside = Some(false);
+            slots.insert(row_end + 1, moving);
+        }
+    }
+    if let Some(first) = slots.iter_mut().find(|s| !s.hidden) {
+        first.beside = Some(false);
+    }
+}
+
+/// A saved arrangement, repaired: missing cards appended, repeats dropped, and files
+/// from before rows get the old grouping.
 fn repair(mut slots: Vec<Slot>) -> Vec<Slot> {
+    let before_rows = slots.iter().all(|s| s.beside.is_none());
     let mut seen = Vec::new();
     slots.retain(|s| {
         let fresh = !seen.contains(&s.card);
@@ -95,8 +198,11 @@ fn repair(mut slots: Vec<Slot>) -> Vec<Slot> {
     });
     for card in Card::ALL {
         if !slots.iter().any(|s| s.card == card) {
-            slots.push(Slot { card, hidden: false });
+            slots.push(Slot { card, hidden: false, beside: if before_rows { None } else { Some(false) } });
         }
+    }
+    if before_rows {
+        group_like_before(&mut slots);
     }
     slots
 }
@@ -154,8 +260,6 @@ struct Edit {
     /// Each card's place last frame, relative to the grid's corner: where the
     /// pointer is over, and the heights the next layout starts from.
     targets: Vec<(Card, Rect)>,
-    /// When the dragged card last swapped places, so it doesn't swap back and forth.
-    last_swap: f64,
 }
 
 fn status_card(ui: &mut egui::Ui, h: &mut Home<'_>) {
@@ -244,7 +348,7 @@ fn header(ui: &mut egui::Ui, theme: &MonetTheme, edit: &mut Edit, slots: &mut Ve
         ui.label(RichText::new(t("Home")).size(26.0).strong().color(theme.on_surface));
         if edit.on {
             ui.add_space(10.0);
-            ui.label(RichText::new(t("Drag cards to move them, × to hide. Their size follows the window.")).size(12.5).color(theme.on_surface_variant));
+            ui.label(RichText::new(t("Drag a card onto another card's side to put them in one row, or above or below it. × hides a card.")).size(12.5).color(theme.on_surface_variant));
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if edit.on {
@@ -260,8 +364,12 @@ fn header(ui: &mut egui::Ui, theme: &MonetTheme, edit: &mut Edit, slots: &mut Ve
                     m3_dropdown_sized(ui, theme, "home_add_card", format!("+ {}", t("Add card")), 180.0, 32.0, |ui| {
                         for card in hidden {
                             if ui.button(t(card.title())).clicked() {
-                                if let Some(s) = slots.iter_mut().find(|s| s.card == card) {
+                                if let Some(i) = slots.iter().position(|s| s.card == card) {
+                                    // Back at the end, on a row of its own.
+                                    let mut s = slots.remove(i);
                                     s.hidden = false;
+                                    s.beside = Some(false);
+                                    slots.push(s);
                                     changed = true;
                                 }
                             }
@@ -331,8 +439,19 @@ pub fn show(ui: &mut egui::Ui, h: &mut Home<'_>) {
         let mut hide: Option<Card> = None;
         let mut carried: Option<(Card, Rect)> = None;
 
-        let shown: Vec<Card> = slots.iter().filter(|s| !s.hidden).map(|s| s.card).collect();
-        for (slot, span) in slots.iter().filter(|s| !s.hidden).zip(spans(&shown, width)) {
+        let placed: Vec<(Card, u32, bool)> = rows(&slots)
+            .iter()
+            .flat_map(|row| row.iter().copied().zip(spans(row, width)).enumerate().map(|(i, (c, sp))| (c, sp, i == 0)))
+            .collect();
+        let wide = width >= 900.0;
+        let row_len = |card: Card| rows(&slots).into_iter().find(|r| r.contains(&card)).map_or(1, |r| r.len());
+        for &(card, span, first) in &placed {
+            let slot = Slot { card, hidden: false, beside: None };
+            // Each row starts under everything above it (in a narrow window, each card).
+            if first || !wide {
+                let floor = sky.height();
+                sky.tops = [floor; COLUMNS as usize];
+            }
             let (col, top) = sky.place(span);
             let w = span as f32 * col_w + (span - 1) as f32 * GAP;
             let last_h = edit.targets.iter().find(|(c, _)| *c == slot.card).map_or(120.0, |(_, r)| r.height());
@@ -390,24 +509,28 @@ pub fn show(ui: &mut egui::Ui, h: &mut Home<'_>) {
             ui.interact(drawn, egui::Id::new(("home_card_move", card)), Sense::drag());
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
 
-            let now = ui.input(|i| i.time);
-            if let Some(p) = pointer {
-                let over = targets
-                    .iter()
-                    .find(|(c, r)| *c != card && r.translate(origin.to_vec2()).contains(p))
-                    .map(|(c, _)| *c);
-                if let Some(over) = over {
-                    if now - edit.last_swap > 0.25 {
-                        if let (Some(from), Some(to)) = (slots.iter().position(|s| s.card == card), slots.iter().position(|s| s.card == over)) {
-                            let moving = slots.remove(from);
-                            slots.insert(to, moving);
-                            edit.last_swap = now;
-                            changed = true;
-                        }
-                    }
-                }
+            // Where it would go: a line on that side of the card under the pointer.
+            let drop = pointer.and_then(|p| {
+                let (over, r) = targets.iter().find(|(c, r)| *c != card && r.translate(origin.to_vec2()).contains(p))?;
+                let r = r.translate(origin.to_vec2());
+                let same_row = rows(&slots).iter().any(|row| row.contains(over) && row.contains(&card));
+                let side_ok = wide && (same_row || row_len(*over) < MAX_IN_ROW);
+                Some((*over, r, drop_zone(r, p, side_ok)))
+            });
+            if let Some((_, r, zone)) = drop {
+                let bar = match zone {
+                    Drop::Left => Rect::from_min_size(Pos2::new(r.left() - GAP / 2.0 - 2.0, r.top()), Vec2::new(4.0, r.height())),
+                    Drop::Right => Rect::from_min_size(Pos2::new(r.right() + GAP / 2.0 - 2.0, r.top()), Vec2::new(4.0, r.height())),
+                    Drop::Above => Rect::from_min_size(Pos2::new(r.left(), r.top() - GAP / 2.0 - 2.0), Vec2::new(r.width(), 4.0)),
+                    Drop::Below => Rect::from_min_size(Pos2::new(r.left(), r.bottom() + GAP / 2.0 - 2.0), Vec2::new(r.width(), 4.0)),
+                };
+                ui.painter().rect_filled(bar, M3Shapes::FULL, theme.primary);
             }
             if ui.input(|i| i.pointer.any_released()) {
+                if let Some((over, _, zone)) = drop {
+                    move_card(&mut slots, card, over, zone);
+                    changed = true;
+                }
                 // Hand the spring back to the card's place, starting from where it was dropped.
                 spring_jump(ui.ctx(), egui::Id::new(("home_card_pos", card)), follow.translate(-origin.to_vec2()));
                 spring_forget(ui.ctx(), egui::Id::new(("home_card_carry", card)));
@@ -467,22 +590,58 @@ mod tests {
 
     #[test]
     fn saved_arrangements_are_repaired() {
-        // A file from before sizes were automatic still loads; its spans are ignored.
-        let old = r#"[{"card":"Recent","span":1,"hidden":false},{"card":"Recent","span":6,"hidden":true},{"card":"Games","span":40,"hidden":true}]"#;
+        // A file from before rows still loads: spans ignored, the small cards beside the clips.
+        let old = r#"[{"card":"Recent","span":1,"hidden":false},{"card":"Recent","span":6,"hidden":true},{"card":"Games","span":40,"hidden":false}]"#;
         let fixed = repair(serde_json::from_str(old).unwrap());
         assert_eq!(fixed.len(), Card::ALL.len());
-        assert_eq!(fixed[0], Slot { card: Card::Recent, hidden: false });
-        assert_eq!(fixed[1], Slot { card: Card::Games, hidden: true });
+        assert_eq!(fixed[0].card, Card::Recent);
         assert!(Card::ALL.iter().all(|c| fixed.iter().filter(|s| s.card == *c).count() == 1));
+        assert_eq!(rows(&fixed), vec![vec![Card::Recent, Card::Games], vec![Card::Status], vec![Card::Controls], vec![Card::Summary]]);
     }
 
     #[test]
-    fn widths_follow_the_window_and_the_shown_cards() {
+    fn default_rows_and_widths() {
         use Card::*;
-        assert_eq!(spans(&[Status, Controls, Recent, Summary, Games], 1600.0), vec![12, 12, 8, 4, 4]);
-        assert_eq!(spans(&[Status, Recent], 1600.0), vec![12, 12]);
-        assert_eq!(spans(&[Summary, Games], 1600.0), vec![6, 6]);
-        assert_eq!(spans(&[Games], 1600.0), vec![12]);
+        let slots = default_slots();
+        assert_eq!(rows(&slots), vec![vec![Status], vec![Controls], vec![Recent, Summary, Games]]);
+        assert_eq!(spans(&[Recent, Summary, Games], 1600.0), vec![6, 3, 3]);
+        assert_eq!(spans(&[Status, Controls], 1600.0), vec![6, 6]);
+        assert_eq!(spans(&[Recent, Summary], 1600.0), vec![8, 4]);
+        assert_eq!(spans(&[Status], 1600.0), vec![12]);
         assert_eq!(spans(&[Recent, Summary], 800.0), vec![12, 12]);
+    }
+
+    #[test]
+    fn dropping_beside_above_and_below() {
+        use Card::*;
+        let mut slots = default_slots();
+        // Controls onto Status's right side: one row.
+        move_card(&mut slots, Controls, Status, Drop::Right);
+        assert_eq!(rows(&slots), vec![vec![Status, Controls], vec![Recent, Summary, Games]]);
+        // Games out of the clips' row, below everything.
+        move_card(&mut slots, Games, Recent, Drop::Below);
+        assert_eq!(rows(&slots), vec![vec![Status, Controls], vec![Recent, Summary], vec![Games]]);
+        // Recent onto Status's left: it leads that row, Summary keeps a row of its own.
+        move_card(&mut slots, Recent, Status, Drop::Left);
+        assert_eq!(rows(&slots), vec![vec![Recent, Status, Controls], vec![Summary], vec![Games]]);
+        // Status above everything.
+        move_card(&mut slots, Status, Recent, Drop::Above);
+        assert_eq!(rows(&slots), vec![vec![Status], vec![Recent, Controls], vec![Summary], vec![Games]]);
+        // A hidden card in between changes nothing.
+        slots.iter_mut().find(|s| s.card == Summary).unwrap().hidden = true;
+        assert_eq!(rows(&slots), vec![vec![Status], vec![Recent, Controls], vec![Games]]);
+        move_card(&mut slots, Games, Controls, Drop::Right);
+        assert_eq!(rows(&slots), vec![vec![Status], vec![Recent, Controls, Games]]);
+    }
+
+    #[test]
+    fn drop_zones_follow_the_pointer() {
+        let r = Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(400.0, 200.0));
+        assert_eq!(drop_zone(r, Pos2::new(20.0, 100.0), true), Drop::Left);
+        assert_eq!(drop_zone(r, Pos2::new(390.0, 100.0), true), Drop::Right);
+        assert_eq!(drop_zone(r, Pos2::new(200.0, 40.0), true), Drop::Above);
+        assert_eq!(drop_zone(r, Pos2::new(200.0, 160.0), true), Drop::Below);
+        // A full row (or a narrow window) only takes it above or below.
+        assert_eq!(drop_zone(r, Pos2::new(20.0, 160.0), false), Drop::Below);
     }
 }

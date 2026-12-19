@@ -562,7 +562,7 @@ and applied by themselves a moment after you stop.
 
 - **Language**: English or Turkish.
 - **Colour palette** for the window, or **Your own color**: pick any color and the theme is made from it, always readable.
-- **New interface (beta)**: the card home page and the clip editor made of panels. Drag a panel's tab to move it, put panels side by side or stack them. **Menu position** puts the menu on any edge of the window.
+- **New interface (beta)**: the card home page and the clip editor made of panels. On the home page, **Edit** lets you drag the cards: drop one on another card's left or right side to put them in one row (up to three), or above or below it for a row of its own. In the editor, drag a panel's tab to move it, put panels side by side or stack them. **Menu position** puts the menu on any edge of the window.
 - **Springy animations** and how much they **Bounce**.
 - **Keep playing after the editor**: a playing clip keeps going **In a corner** of Lapse or **In a window** of its own, or **Off**.
 
