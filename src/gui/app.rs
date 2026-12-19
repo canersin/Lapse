@@ -352,6 +352,10 @@ impl eframe::App for LapseApp {
         self.check_konami(ctx);
         self.own_window_shortcuts(ctx);
         self.check_hidden_king(ctx);
+        if matches!(self.palette_kind, MonetPaletteKind::Wallpaper | MonetPaletteKind::System) {
+            // Pick up a new wallpaper or accent even while the window sits idle.
+            ctx.request_repaint_after(std::time::Duration::from_secs(5));
+        }
         let target_theme = MonetTheme::with_custom(self.palette_kind, &self.config.theme_custom_color);
         if self.theme != target_theme {
             self.theme = target_theme;

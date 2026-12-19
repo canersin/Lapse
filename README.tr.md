@@ -62,7 +62,7 @@ yakalar ve kendisi ekran kartında kodlar; ayrıntılar için
 - Pencereden veya `lapse report` ile **sorun bildirimleri**: sistem ayrıntıların ve güncel logların olan bir rapor dosyası, önceden doldurulmuş bir GitHub issue.
 - **Yeni arayüz (beta)**: yeniden düzenleyebildiğin kart ana sayfası, panelleri sürükleyip taşıdığın bir klip düzenleyici ve pencerenin her kenarına koyabileceğin menü.
 - **Mini oynatıcı**: oynayan bir klip, düzenleyiciden çıktığında küçük olarak çalmaya devam eder.
-- İngilizce ve Türkçe arayüz, paletler veya kendi tema rengin.
+- İngilizce ve Türkçe arayüz, paletler, kendi tema rengin ya da duvar kâğıdını veya masaüstü vurgu rengini izleyen renkler.
 
 ## Ekran görüntüleri
 
@@ -518,6 +518,8 @@ Ayarların iki görünümü var. **Basit** çoğu kişinin ihtiyacı olanları g
 
 - **Dil**: İngilizce veya Türkçe.
 - Pencere için **renk paleti** veya **Kendi rengin**: herhangi bir renk seç, tema ondan oluşturulur, her zaman okunabilir kalır.
+- **Duvar kâğıdı rengi**: tema duvar kâğıdının ana renginden oluşturulur (KDE, GNOME, XFCE, pywal, swww, hyprpaper, swaybg, Windows) ve duvar kâğıdı değişince o da değişir.
+- **Sistem vurgu rengi**: tema masaüstünün vurgu rengini izler (masaüstü portalı, KDE, qt6ct/qt5ct, gtk.css, GNOME, Windows) ve o değişince o da değişir.
 - **Yeni arayüz (beta)**: kartlı ana sayfa ve panellerden oluşan klip düzenleyici. Ana sayfada **Düzenle** ile kartları sürükleyebilirsin: bir kartı başka bir kartın sol ya da sağ kenarına bırakırsan aynı satıra geçerler (en fazla üç), üstüne ya da altına bırakırsan kendi satırına geçer. Düzenleyicide bir panelin sekmesini sürükleyerek taşıyabilir, yan yana koyabilir veya sekme olarak üst üste koyabilirsin. **Menü konumu** menüyü pencerenin herhangi bir kenarına koyar.
 - **Yay animasyonları** ve ne kadar **Zıplasın**.
 - **Düzenleyici kapandıktan sonra oynamaya devam etsin**: oynayan bir klip Lapse'te **Bir köşede**, kendi **Bir pencerede** oynamaya devam eder ya da **Kapalı** olur.
@@ -526,6 +528,8 @@ Ayarların iki görünümü var. **Basit** çoğu kişinin ihtiyacı olanları g
 
 - **Açılışta kontrol et**: pencere açıldığında yeni bir sürüm olup olmadığına bak.
 - **Güncellemeleri kontrol et**: hemen kontrol et.
+
+Yeni bir sürüm çıkınca ana sayfada bir şerit görünür. **Bu sürümü atla** şeridi bir sonraki sürüme kadar gizler.
 
 ### Gelişmiş
 

@@ -498,6 +498,7 @@ pub fn restarts_buffer(old: &Config, new: &Config) -> bool {
         c.theme_custom_color = d.theme_custom_color;
         c.autostart = d.autostart;
         c.check_updates = d.check_updates;
+        c.skipped_update = d.skipped_update;
         c.sidebar_width = d.sidebar_width;
         c.sidebar_collapsed = d.sidebar_collapsed;
         c.discord_rpc = d.discord_rpc;

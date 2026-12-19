@@ -29,6 +29,10 @@ pub enum MonetPaletteKind {
     Retro,
     /// Grown from a color the user picks (`MonetTheme::from_seed`).
     Custom,
+    /// Grown from the main color of the desktop wallpaper.
+    Wallpaper,
+    /// Grown from the desktop's (KDE, GNOME, qt6ct, gtk.css, Windows) accent color.
+    System,
 }
 
 #[allow(dead_code)]
@@ -64,8 +68,10 @@ impl MonetPaletteKind {
         if name.eq_ignore_ascii_case("Retro") {
             return Self::Retro;
         }
-        if name.eq_ignore_ascii_case("Custom") {
-            return Self::Custom;
+        for kind in [Self::Custom, Self::Wallpaper, Self::System] {
+            if format!("{:?}", kind).eq_ignore_ascii_case(name) {
+                return kind;
+            }
         }
         Self::ALL
             .iter()
@@ -102,6 +108,8 @@ impl MonetPaletteKind {
             Self::Ayu => "Ayu Mirage",
             Self::Retro => "Retro Terminal",
             Self::Custom => "Custom",
+            Self::Wallpaper => "Wallpaper color",
+            Self::System => "System accent color",
         }
     }
 
@@ -133,6 +141,8 @@ impl MonetPaletteKind {
             Self::Ayu => Color32::from_rgb(255, 173, 102),
             Self::Retro => Color32::from_rgb(51, 255, 102),
             Self::Custom => Color32::from_rgb(139, 92, 246),
+            Self::Wallpaper => super::system_color::wallpaper().unwrap_or(Color32::from_rgb(139, 92, 246)),
+            Self::System => super::system_color::accent().unwrap_or(Color32::from_rgb(139, 92, 246)),
         }
     }
 }
@@ -190,9 +200,15 @@ pub struct MonetTheme {
 impl MonetTheme {
     /// A ready palette, or for `Custom` one grown from `custom_hex` (#RRGGBB).
     pub fn with_custom(kind: MonetPaletteKind, custom_hex: &str) -> Self {
-        match (kind, super::custom_color::parse_hex(custom_hex)) {
-            (MonetPaletteKind::Custom, Some(seed)) => Self::from_seed(seed),
-            _ => Self::from_kind(kind),
+        let seed = match kind {
+            MonetPaletteKind::Custom => super::custom_color::parse_hex(custom_hex),
+            // Until the color is found (or where there is none): the default accent.
+            MonetPaletteKind::Wallpaper | MonetPaletteKind::System => Some(kind.swatch_color()),
+            _ => None,
+        };
+        match seed {
+            Some(seed) => Self { kind, ..Self::from_seed(seed) },
+            None => Self::from_kind(kind),
         }
     }
 
@@ -245,7 +261,9 @@ impl MonetTheme {
 
     pub fn from_kind(kind: MonetPaletteKind) -> Self {
         match kind {
-            MonetPaletteKind::Custom => Self::from_seed(Color32::from_rgb(139, 92, 246)),
+            MonetPaletteKind::Custom | MonetPaletteKind::Wallpaper | MonetPaletteKind::System => {
+                Self { kind, ..Self::from_seed(kind.swatch_color()) }
+            }
             MonetPaletteKind::Midnight => Self {
                 kind,
                 primary: Color32::from_rgb(226, 226, 230),

@@ -62,7 +62,7 @@ Windows Graphics Capture and encodes on the graphics card itself; see
 - **Problem reports** from the window or `lapse report`: a report file with your system details and recent logs, and a prefilled GitHub issue.
 - **New interface (beta)**: a card home page you can rearrange, a clip editor made of panels you can drag around, and the menu on any edge of the window.
 - **Mini player**: a clip that is playing keeps playing small when you leave the editor.
-- English and Turkish interface, palettes or your own theme color.
+- English and Turkish interface, palettes, your own theme color, or colors that follow your wallpaper or desktop accent.
 
 ## Screenshots
 
@@ -562,6 +562,8 @@ and applied by themselves a moment after you stop.
 
 - **Language**: English or Turkish.
 - **Colour palette** for the window, or **Your own color**: pick any color and the theme is made from it, always readable.
+- **Wallpaper color**: the theme is made from the main color of your wallpaper (KDE, GNOME, XFCE, pywal, swww, hyprpaper, swaybg, Windows) and changes with it.
+- **System accent color**: the theme follows your desktop's accent color (the desktop portal, KDE, qt6ct/qt5ct, gtk.css, GNOME, Windows) and changes with it.
 - **New interface (beta)**: the card home page and the clip editor made of panels. On the home page, **Edit** lets you drag the cards: drop one on another card's left or right side to put them in one row (up to three), or above or below it for a row of its own. In the editor, drag a panel's tab to move it, put panels side by side or stack them. **Menu position** puts the menu on any edge of the window.
 - **Springy animations** and how much they **Bounce**.
 - **Keep playing after the editor**: a playing clip keeps going **In a corner** of Lapse or **In a window** of its own, or **Off**.
@@ -570,6 +572,8 @@ and applied by themselves a moment after you stop.
 
 - **Check on startup**: look for a new release when the window opens.
 - **Check for updates**: check now.
+
+A new release shows a banner on the home page. **Skip this version** hides it until the next release.
 
 ### Advanced
 

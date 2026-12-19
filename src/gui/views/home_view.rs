@@ -107,6 +107,7 @@ pub(super) fn update_banner(ui: &mut egui::Ui, h: &mut Home<'_>) {
             _ => None,
         })
     };
+    let update_banner = update_banner.filter(|(version, _)| *version != h.config.skipped_update);
     if let Some((version, url)) = update_banner {
         egui::Frame::none()
             .fill(theme.primary_container)
@@ -120,6 +121,10 @@ pub(super) fn update_banner(ui: &mut egui::Ui, h: &mut Home<'_>) {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if m3_small_button_colored(ui, theme, t("View Release ->"), theme.primary).clicked() {
                             let _ = open::that(url);
+                        }
+                        if m3_small_button_colored(ui, theme, t("Skip this version"), theme.on_primary_container).clicked() {
+                            h.config.skipped_update = version.clone();
+                            let _ = h.config.save();
                         }
                     });
                 });

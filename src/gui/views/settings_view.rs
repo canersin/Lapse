@@ -2703,9 +2703,59 @@ fn render_appearance_tab(
                 });
 
             ui.add_space(14.0);
+            follow_desktop_row(ui, theme, palette_kind);
+            ui.add_space(10.0);
             custom_color_row(ui, theme, palette_kind, config);
         },
     );
+}
+
+/// Two cards: the theme follows the wallpaper, or the desktop's accent color. Both
+/// recolor by themselves when the wallpaper or accent changes.
+fn follow_desktop_row(ui: &mut egui::Ui, theme: &MonetTheme, palette_kind: &mut MonetPaletteKind) {
+    use crate::gui::theme::system_color;
+    let cards = [
+        (MonetPaletteKind::Wallpaper, system_color::wallpaper(), t("Wallpaper color"), t("Follows the main color of your wallpaper.")),
+        (MonetPaletteKind::System, system_color::accent(), t("System accent color"), t("Follows your desktop's accent color (KDE, GNOME, qt6ct, gtk.css, Windows).")),
+    ];
+    let gap = 10.0;
+    let card_w = ((ui.available_width() - 4.0 - gap) / 2.0 - 24.0 - 4.0).max(60.0);
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        for (kind, color, title, note) in cards {
+            let selected = *palette_kind == kind;
+            let (bg, border) = if selected {
+                (theme.primary_container, Stroke::new(2.0_f32, theme.primary))
+            } else {
+                (theme.surface_container_high, Stroke::new(1.0_f32, theme.outline_variant))
+            };
+            let fg = if selected { theme.on_primary_container } else { theme.on_surface };
+            let resp = egui::Frame::none()
+                .fill(bg)
+                .stroke(border)
+                .rounding(M3Shapes::MEDIUM)
+                .inner_margin(Margin::symmetric(12.0, 10.0))
+                .show(ui, |ui| {
+                    ui.set_width(card_w);
+                    ui.horizontal(|ui| {
+                        let (dot, _) = ui.allocate_exact_size(Vec2::splat(18.0), egui::Sense::hover());
+                        match color {
+                            Some(c) => ui.painter().circle_filled(dot.center(), 9.0, c),
+                            None => ui.painter().circle_stroke(dot.center(), 8.0, Stroke::new(1.5_f32, theme.outline)),
+                        };
+                        ui.add_space(6.0);
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new(title).size(13.0).strong().color(fg));
+                            let note = if color.is_some() { note.to_string() } else { t("Not found on this desktop yet.").to_string() };
+                            ui.label(RichText::new(note).size(11.5).color(theme.on_surface_variant));
+                        });
+                    });
+                });
+            if resp.response.interact(egui::Sense::click()).clicked() {
+                *palette_kind = kind;
+            }
+        }
+    });
 }
 
 /// "Your own color": a color picker and a hex box; the whole theme is grown from it.

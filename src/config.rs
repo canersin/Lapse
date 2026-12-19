@@ -169,6 +169,8 @@ pub struct Config {
     pub record_only_game: bool,
     pub autostart: bool,
     pub check_updates: bool,
+    /// A release the user chose to skip: its banner stays hidden until a newer one.
+    pub skipped_update: String,
     /// Width of the sidebar while it is expanded.
     pub sidebar_width: f32,
     /// Sidebar shrunk to icons only.
@@ -583,6 +585,7 @@ impl Default for Config {
             record_only_game: false,
             autostart: true,
             check_updates: true,
+            skipped_update: String::new(),
             sidebar_width: 260.0,
             sidebar_collapsed: false,
             advanced_settings: false,

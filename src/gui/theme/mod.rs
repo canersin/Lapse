@@ -1,6 +1,7 @@
 pub mod colors;
 pub mod custom_color;
 pub mod shapes;
+pub mod system_color;
 pub mod typography;
 
 pub use colors::{MonetPaletteKind, MonetTheme};
