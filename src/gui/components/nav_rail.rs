@@ -184,7 +184,7 @@ pub fn render_nav_rail(
 
             if let Some(target) = selected_rect {
                 let ctx = ui.ctx().clone();
-                let pill = crate::gui::components::motion::slide_rect_in(&ctx, egui::Id::new("nav_indicator"), target, ui.min_rect().min);
+                let pill = crate::gui::components::motion::slide_rect_in(&ctx, egui::Id::new("nav_indicator"), target, ui.min_rect());
                 let accent_bar = Rect::from_min_size(
                     egui::pos2(pill.left() + 6.0, pill.top() + 11.0),
                     Vec2::new(3.0, pill.height() - 22.0),
@@ -536,7 +536,7 @@ pub fn render_nav_bar(
                         }
                     }
                     if let Some(target) = selected_rect {
-                        let pill = crate::gui::components::motion::slide_rect_in(ui.ctx(), egui::Id::new("nav_bar_indicator"), target, ui.min_rect().min);
+                        let pill = crate::gui::components::motion::slide_rect_in(ui.ctx(), egui::Id::new("nav_bar_indicator"), target, ui.min_rect());
                         ui.painter().set(indicator_slot, egui::Shape::rect_filled(pill, M3Shapes::FULL, theme.primary_container));
                     }
 

@@ -45,7 +45,7 @@ pub fn segmented<T: PartialEq + Clone>(
     };
 
     if let Some(i) = selected {
-        let pill = crate::gui::components::motion::slide_rect_in(ui.ctx(), egui::Id::new(id).with("pill"), seg_rect(i), outer.min);
+        let pill = crate::gui::components::motion::slide_rect_in(ui.ctx(), egui::Id::new(id).with("pill"), seg_rect(i), outer.shrink(2.0));
         painter.rect_filled(pill, M3Shapes::FULL, theme.primary);
     }
 

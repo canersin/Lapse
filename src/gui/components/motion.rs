@@ -76,11 +76,22 @@ pub fn slide_rect(ctx: &egui::Context, id: Id, target: Rect) -> Rect {
     Rect::from_min_size(Pos2::new(x, y), target.size())
 }
 
-/// `slide_rect` measured from `origin` (the corner of what the highlight sits in), so
-/// when that moves as a whole (scrolling, a resized window) the highlight moves with it
-/// at once and only a new selection slides.
-pub fn slide_rect_in(ctx: &egui::Context, id: Id, target: Rect, origin: Pos2) -> Rect {
-    slide_rect(ctx, id, target.translate(-origin.to_vec2())).translate(origin.to_vec2())
+/// `slide_rect` for a highlight inside `container`. A new selection slides as usual.
+/// When the container moves as a whole (scrolling, a resized window) the highlight
+/// moves with it, wobbling only a few pixels behind, and never leaves the container:
+/// at its edge it squashes instead.
+pub fn slide_rect_in(ctx: &egui::Context, id: Id, target: Rect, container: Rect) -> Rect {
+    let origin = container.min.to_vec2();
+    let inside = slide_rect(ctx, id, target.translate(-origin)).translate(origin);
+    if !wobbly() {
+        return inside;
+    }
+    // The lag a spring following the screen position would have, kept small.
+    let lag = spring_rect(ctx, id.with("screen"), target).center() - target.center();
+    let most = 4.0 + 12.0 * wobble_amount();
+    let lag = Vec2::new(lag.x.clamp(-most, most), lag.y.clamp(-most, most));
+    let moved = inside.translate(lag).intersect(container);
+    if moved.is_positive() { moved } else { inside }
 }
 
 /// Puts a spring that `slide_rect` / `spring_rect` animates at `rect`, at rest, so it
@@ -400,15 +411,28 @@ mod spring_tests {
     }
 
     #[test]
-    fn a_scrolled_highlight_stays_on_its_option() {
+    fn a_scrolled_highlight_wobbles_a_little_inside_its_box() {
         let ctx = egui::Context::default();
         let id = Id::new("scrolled");
-        let option = Rect::from_min_size(Pos2::new(40.0, 4.0), Vec2::new(80.0, 28.0));
-        for scroll in [0.0, 30.0, 75.0, 140.0] {
-            let origin = Pos2::new(300.0, 500.0 - scroll);
-            let r = slide_rect_in(&ctx, id, option.translate(origin.to_vec2()), origin);
-            assert_eq!(r, option.translate(origin.to_vec2()));
+        let option = Rect::from_min_size(Pos2::new(42.0, 2.0), Vec2::new(80.0, 28.0));
+        let size = Vec2::new(300.0, 32.0);
+        let at = |scroll: f32| Pos2::new(300.0, 500.0 - scroll);
+        let first = option.translate(at(0.0).to_vec2());
+        assert_eq!(slide_rect_in(&ctx, id, first, Rect::from_min_size(at(0.0), size)), first);
+        // A big scroll: the pill trails a little but stays in its box.
+        let mut moved = false;
+        for frame in 0..240 {
+            let scroll = (frame as f32 * 20.0).min(400.0);
+            let container = Rect::from_min_size(at(scroll), size);
+            let want = option.translate(at(scroll).to_vec2());
+            let last = slide_rect_in(&ctx, id, want, container);
+            assert!(container.contains_rect(last), "frame {frame}: {last:?} left {container:?}");
+            moved |= last != want;
+            if frame == 239 {
+                assert_eq!(last, want);
+            }
         }
+        assert!(moved, "no wobble at all");
     }
 
     #[test]

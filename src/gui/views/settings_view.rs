@@ -175,7 +175,7 @@ pub fn render_settings(
                     }
                     if let Some(target) = active_rect {
                         // Kept inside the bar, so a far jump squashes against its end.
-                        let pill = crate::gui::components::motion::slide_rect_in(ui.ctx(), tab_id.with("pill"), target, ui.min_rect().min).intersect(ui.min_rect());
+                        let pill = crate::gui::components::motion::slide_rect_in(ui.ctx(), tab_id.with("pill"), target, ui.min_rect());
                         ui.painter().set(
                             pill_slot,
                             egui::Shape::Rect(egui::epaint::RectShape::new(
