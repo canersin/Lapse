@@ -37,11 +37,20 @@ pub fn format_hotkey(code: Code, modifier_bits: u32) -> String {
         _ => format!("{:?}", code).replace("Key", ""),
     };
     s.push_str(&key_name);
+    if modifier_bits & crate::config::DOUBLE_TAP != 0 {
+        s.push_str(" ×2");
+    }
     s
 }
 
 /// Assigns code and modifier bits to target. Clears every other shortcut that had the
 /// same key and modifier combo, and returns the list of cleared shortcuts.
+/// `mods` for a newly pressed key, keeping whether `target` is a double press.
+pub fn keep_double(config: &mut Config, target: HotkeyEvent, mods: u32) -> u32 {
+    let double = *config.hotkey_mut(target).1 & crate::config::DOUBLE_TAP;
+    (mods & !crate::config::DOUBLE_TAP) | double
+}
+
 pub fn bind_hotkey(
     config: &mut Config,
     target: HotkeyEvent,
@@ -103,6 +112,7 @@ pub fn handle_hotkey_binding(binding: &mut Option<HotkeyEvent>, config: &mut Con
                         if modifiers.mac_cmd {
                             mod_bits |= 1 << 3;
                         }
+                        let mod_bits = keep_double(config, target, mod_bits);
                         let cleared = bind_hotkey(config, target, code, mod_bits);
                         *binding = None;
                         bound = Some(cleared);

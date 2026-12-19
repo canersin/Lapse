@@ -378,7 +378,16 @@ the same. Lapse remembers the width.
 All of them can be changed under Settings > Hotkeys. Click **Change Key**,
 then press the new combination. `Ctrl`, `Alt`, `Shift` and `Super` can be
 combined with any key. The last three shortcuts can be turned off together
-with **More shortcuts**.
+with **More shortcuts**. `Pause` and `Scroll Lock` can't be pressed there; pick
+them from the buttons that show up while Lapse waits for a key.
+
+**Double press**: click **×2** next to a shortcut to fire it by pressing its key
+twice quickly. One key can do two things that way, for example `Pause` saves
+the last 30 seconds and `Pause` twice saves the whole replay. When one press of
+the key does something too, that action waits a third of a second for a
+possible second press. Pick a key games don't use: both presses still reach the
+game when Lapse reads the keyboard directly. On the command line:
+`lapse bind save Double+Pause`.
 
 A gamepad can save the replay too (default: hold **Select + R3**). Turn it on
 under Settings > Hotkeys > Gamepad. Reading the controller needs your user to
@@ -462,7 +471,7 @@ Every command talks to the running daemon. Start it first with `lapse start`.
 | `lapse open-config` | Open the configuration file in `$EDITOR` |
 | `lapse list-keys` | List key names that can be used for shortcuts |
 | `lapse hotkeys` | Show the shortcuts |
-| `lapse bind <save\|record\|short\|screenshot\|marker> <key>` | Change a shortcut, e.g. `lapse bind save Mouse4` for a mouse side button, or `none` to clear it |
+| `lapse bind <save\|record\|short\|screenshot\|marker> <key>` | Change a shortcut, e.g. `lapse bind save Mouse4` for a mouse side button, `lapse bind save Double+Pause` for a double press, or `none` to clear it |
 | `lapse state` | Recorder state and the main settings as JSON |
 | `lapse set <setting> <value>` | Change one of those settings (`replay_seconds`, `preset`, `mic`, ...) |
 | `lapse doctor` | Check GPU, audio, init system and tools, and print what is missing |

@@ -311,6 +311,7 @@ fn watch(
     path: PathBuf,
     settings: Arc<Mutex<Settings>>,
     tx: Sender<HotkeyEvent>,
+    mouse_tx: Sender<HotkeyEvent>,
     watching: Arc<Mutex<HashSet<PathBuf>>>,
     held_mods: HeldMods,
 ) {
@@ -335,7 +336,7 @@ fn watch(
                 let mods = held_mods.lock().unwrap_or_else(|e| e.into_inner()).values().fold(0, |a, b| a | b);
                 let event = action_for(&settings.lock().unwrap_or_else(|e| e.into_inner()), code, mods);
                 if let Some(event) = event {
-                    let _ = tx.send(event);
+                    let _ = if MOUSE_BUTTONS.contains(&code) { mouse_tx.send(event) } else { tx.send(event) };
                 }
             }
         }
@@ -352,7 +353,7 @@ pub struct KeyboardHotkeys {
 }
 
 impl KeyboardHotkeys {
-    pub fn new(tx: Sender<HotkeyEvent>) -> Self {
+    pub fn new(tx: Sender<HotkeyEvent>, mouse_tx: Sender<HotkeyEvent>) -> Self {
         let settings = Arc::new(Mutex::new(Settings::default()));
         let shared = Arc::clone(&settings);
         std::thread::spawn(move || {
@@ -369,7 +370,7 @@ impl KeyboardHotkeys {
                             .unwrap_or_else(|e| e.into_inner())
                             .insert(path.clone())
                         {
-                            watch(path, Arc::clone(&shared), tx.clone(), Arc::clone(&watching), Arc::clone(&held_mods));
+                            watch(path, Arc::clone(&shared), tx.clone(), mouse_tx.clone(), Arc::clone(&watching), Arc::clone(&held_mods));
                         }
                     }
                 }
@@ -385,7 +386,7 @@ impl KeyboardHotkeys {
         let mut settings = self.settings.lock().unwrap_or_else(|e| e.into_inner());
         settings.enabled = enabled;
         settings.bindings = if enabled {
-            cfg.hotkey_bindings()
+            cfg.press_bindings()
         } else {
             Vec::new()
         };

@@ -56,7 +56,7 @@ impl WindowsHotkeys {
 
     pub fn register_from_config(&self, cfg: &Config) {
         let mut bindings = Vec::new();
-        for (i, (event, code, mods)) in cfg.hotkey_bindings().into_iter().enumerate() {
+        for (i, (event, code, mods)) in cfg.press_bindings().into_iter().enumerate() {
             if let Some(vk) = code_to_vk(code) {
                 let win_mods = modifiers_to_win32(mods);
                 let key_name = format_key(code, mods);

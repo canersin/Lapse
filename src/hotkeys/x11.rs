@@ -132,7 +132,7 @@ impl X11Hotkeys {
 
     pub fn register_from_config(&self, cfg: &Config) {
         let keys: Vec<(HotKey, HotkeyEvent)> = cfg
-            .hotkey_bindings()
+            .press_bindings()
             .into_iter()
             .map(|(event, code, mods)| (HotKey::new(Self::get_mod(mods), code), event))
             .collect();

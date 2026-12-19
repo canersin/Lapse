@@ -152,7 +152,7 @@ enum Binding {
     Mouse(u16, u32),
 }
 
-/// Reads "Ctrl+Shift+F9", "Alt+KeyR", "Mouse4" or "none". Key names are the browser's
+/// Reads "Ctrl+Shift+F9", "Alt+KeyR", "Double+Pause" (press twice), "Mouse4" or "none". Key names are the browser's
 /// KeyboardEvent.code names, which is what Lapse stores.
 fn parse_binding(spec: &str) -> Result<Binding, String> {
     if spec.eq_ignore_ascii_case("none") {
@@ -162,11 +162,18 @@ fn parse_binding(spec: &str) -> Result<Binding, String> {
     let (last, mods) = parts.split_last().ok_or("empty shortcut")?;
     let mut bits = 0;
     for m in mods {
+        if m.eq_ignore_ascii_case("double") {
+            bits |= crate::config::DOUBLE_TAP;
+            continue;
+        }
         let m = if m.eq_ignore_ascii_case("meta") || m.eq_ignore_ascii_case("win") { "Super" } else { m };
         let i = MODS.iter().position(|n| n.eq_ignore_ascii_case(m)).ok_or_else(|| format!("unknown modifier {}", m))?;
         bits |= 1 << i;
     }
     if let Some((_, button)) = MOUSE.iter().find(|(n, _)| n.eq_ignore_ascii_case(last)) {
+        if bits & crate::config::DOUBLE_TAP != 0 {
+            return Err("double press works with keys, not mouse buttons".into());
+        }
         return Ok(Binding::Mouse(*button, bits));
     }
     let code: Code = last.parse().map_err(|_| format!("unknown key {}", last))?;
@@ -177,7 +184,7 @@ fn parse_binding(spec: &str) -> Result<Binding, String> {
     }
     // A bare letter, digit or Escape would fire while typing or playing.
     let plain = format!("{:?}", code);
-    if bits == 0 && (plain.starts_with("Key") || plain.starts_with("Digit") || code == Code::Escape || code == Code::Space || code == Code::Enter) {
+    if bits & !crate::config::DOUBLE_TAP == 0 && (plain.starts_with("Key") || plain.starts_with("Digit") || code == Code::Escape || code == Code::Space || code == Code::Enter) {
         return Err("hold Ctrl, Alt, Shift or Super with that key".into());
     }
     Ok(Binding::Key(code, bits))
@@ -207,7 +214,7 @@ fn hotkeys_json(cfg: &Config) -> serde_json::Value {
                 HotkeyEvent::Screenshot => (cfg.hotkey_screenshot, cfg.hotkey_screenshot_mod),
                 HotkeyEvent::Marker => (cfg.hotkey_marker, cfg.hotkey_marker_mod),
             };
-            let key = (code != Code::Unidentified).then(|| format!("{}{}", mods_label(mods), crate::gui::views::hotkey_view::format_hotkey(code, 0)));
+            let key = (code != Code::Unidentified).then(|| format!("{}{}", mods_label(mods), crate::gui::views::hotkey_view::format_hotkey(code, mods & crate::config::DOUBLE_TAP)));
             let mouse = cfg.mouse_hotkeys.iter().find(|m| m.action == *event).map(|m| format!("{}{}", mods_label(m.mods), mouse_label(m.button)));
             serde_json::json!({ "action": id, "key": key, "mouse": mouse })
         })
@@ -308,6 +315,9 @@ mod tests {
         assert_eq!(parse_binding("Ctrl+Shift+F9"), Ok(Binding::Key(Code::F9, 0b110)));
         assert_eq!(parse_binding("Meta+KeyR"), Ok(Binding::Key(Code::KeyR, 0b1000)));
         assert_eq!(parse_binding("F10"), Ok(Binding::Key(Code::F10, 0)));
+        assert_eq!(parse_binding("Double+Pause"), Ok(Binding::Key(Code::Pause, crate::config::DOUBLE_TAP)));
+        assert!(parse_binding("Double+KeyR").is_err());
+        assert!(parse_binding("Double+Mouse4").is_err());
         assert_eq!(parse_binding("Mouse4"), Ok(Binding::Mouse(275, 0)));
         assert_eq!(parse_binding("alt+mouse5"), Ok(Binding::Mouse(276, 1)));
         assert_eq!(parse_binding("none"), Ok(Binding::None));

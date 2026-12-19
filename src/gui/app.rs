@@ -403,6 +403,7 @@ impl eframe::App for LapseApp {
                                     let (k, m) = self.config.hotkey_mut(ev);
                                     (*k, *m)
                                 };
+                                let mods = crate::gui::views::hotkey_view::keep_double(&mut self.config, target, mods);
                                 let cleared = bind_hotkey(&mut self.config, target, code, mods);
                                 for event in cleared {
                                     self.toasts.push(
@@ -926,7 +927,7 @@ impl LapseApp {
         if typing {
             return;
         }
-        for (event, code, mods) in self.config.hotkey_bindings() {
+        for (event, code, mods) in self.config.press_bindings() {
             let Some(key) = egui_key(code) else { continue };
             let want = egui::Modifiers { alt: mods & 1 != 0, ctrl: mods & 2 != 0, shift: mods & 4 != 0, command: mods & 2 != 0, mac_cmd: false };
             let hit = ctx.input(|i| {

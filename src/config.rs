@@ -258,8 +258,11 @@ impl GameEntry {
     }
 }
 
+/// Modifier bit for "press the key twice quickly".
+pub const DOUBLE_TAP: u32 = 1 << 4;
+
 impl Config {
-    /// Every bound global shortcut: (action, key, modifier bits).
+    /// Every bound global shortcut: (action, key, modifier bits, maybe with DOUBLE_TAP).
     pub fn hotkey_bindings(&self) -> Vec<(HotkeyEvent, Code, u32)> {
         let mut list = vec![
             (HotkeyEvent::SaveReplay, self.hotkey_replay, self.hotkey_replay_mod),
@@ -273,6 +276,31 @@ impl Config {
         // A shortcut that lost its key to another one stays unset.
         list.retain(|(_, code, _)| *code != Code::Unidentified);
         list
+    }
+
+    /// The keys to listen for: every shortcut, with a double-press one listened for as
+    /// its plain key (under the action of the single press on that key, if any).
+    pub fn press_bindings(&self) -> Vec<(HotkeyEvent, Code, u32)> {
+        let all = self.hotkey_bindings();
+        let single = |code: Code, mods: u32| all.iter().any(|(_, c, m)| *c == code && *m == mods);
+        all.iter()
+            .filter(|(_, code, mods)| mods & DOUBLE_TAP == 0 || !single(*code, mods & !DOUBLE_TAP))
+            .map(|(event, code, mods)| (*event, *code, mods & !DOUBLE_TAP))
+            .collect()
+    }
+
+    /// For each double-press shortcut: the event its key is listened for as (see
+    /// `press_bindings`), the action of a double press, and whether one press does
+    /// something too.
+    pub fn double_taps(&self) -> Vec<crate::hotkeys::TapRule> {
+        let all = self.hotkey_bindings();
+        all.iter()
+            .filter(|(_, _, mods)| mods & DOUBLE_TAP != 0)
+            .map(|(double, code, mods)| {
+                let single = all.iter().find(|(_, c, m)| c == code && *m == mods & !DOUBLE_TAP).map(|(e, _, _)| *e);
+                crate::hotkeys::TapRule { press: single.unwrap_or(*double), double: *double, single: single.is_some() }
+            })
+            .collect()
     }
 
     /// The key and modifier fields of one shortcut, for rebinding it.

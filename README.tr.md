@@ -362,7 +362,9 @@ Kenar çubuğunun sağ kenarını sürükleyerek daha geniş ya da daha dar yapa
 | `Ctrl+F10` | Kaydedilen ekranın ekran görüntüsünü alır (PNG) |
 | `Shift+F9` | Bu anı işaretler; işaret, kaydedilen klipte zaman çizelgesinde görünür |
 
-Hepsini Ayarlar > Kısayollar altından değiştirebilirsin. **Tuşu değiştir**'e tıkla, sonra yeni tuş kombinasyonuna bas. `Ctrl`, `Alt`, `Shift` ve `Super` herhangi bir tuşla birleştirilebilir. Son üç kısayol, **Ek kısayollar** ile birlikte kapatılabilir.
+Hepsini Ayarlar > Kısayollar altından değiştirebilirsin. **Tuşu değiştir**'e tıkla, sonra yeni tuş kombinasyonuna bas. `Ctrl`, `Alt`, `Shift` ve `Super` herhangi bir tuşla birleştirilebilir. Son üç kısayol, **Ek kısayollar** ile birlikte kapatılabilir. `Pause` ve `Scroll Lock` tuşlarına orada basılamıyor; Lapse tuş beklerken çıkan düğmelerden seçebilirsin.
+
+**Çift basış**: Bir kısayolun yanındaki **×2**'ye tıklarsan o kısayol, tuşa hızlıca iki kez basınca çalışır. Böylece bir tuş iki iş yapabilir; örneğin `Pause` son 30 saniyeyi, iki kez `Pause` bütün replay'i kaydeder. Tuşun tek basışı da bir iş yapıyorsa, o iş ikinci bir basış gelir mi diye saniyenin üçte biri kadar bekler. Oyunların kullanmadığı bir tuş seç: Lapse klavyeyi doğrudan okuduğunda iki basış da oyuna gider. Komut satırından: `lapse bind save Double+Pause`.
 
 Bir oyun kumandasıyla da replay kaydedebilirsin (varsayılan: **Select + R3** basılı tut). Ayarlar > Kısayollar > Oyun kumandası altından aç. Kumandayı okutmak için kullanıcı hesabının `input` grubunda olması gerekiyor:
 
@@ -433,7 +435,7 @@ Her komut çalışan arka plan servisine bağlanır. Önce `lapse start` ile ba�
 | `lapse open-config` | Yapılandırma dosyasını `$EDITOR` ile açar |
 | `lapse list-keys` | Kısayollarda kullanılabilecek tuş adlarını listeler |
 | `lapse hotkeys` | Kısayolları gösterir |
-| `lapse bind <save\|record\|short\|screenshot\|marker> <key>` | Bir kısayolu değiştirir, örneğin fare yan tuşu için `lapse bind save Mouse4`, veya temizlemek için `none` |
+| `lapse bind <save\|record\|short\|screenshot\|marker> <key>` | Bir kısayolu değiştirir, örneğin fare yan tuşu için `lapse bind save Mouse4`, çift basış için `lapse bind save Double+Pause`, veya temizlemek için `none` |
 | `lapse state` | Kaydedici durumunu ve ana ayarları JSON olarak verir |
 | `lapse set <setting> <value>` | Bu ayarlardan birini değiştirir (`replay_seconds`, `preset`, `mic`, ...) |
 | `lapse doctor` | GPU, ses, init sistemi ve araçları kontrol eder, eksik olanları yazar |

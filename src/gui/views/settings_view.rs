@@ -2173,17 +2173,48 @@ fn hotkey_row(
     title: &str,
     description: &str,
 ) {
-    let (code, mods) = config.hotkey_mut(event);
-    let label = format_hotkey(*code, *mods);
+    use crate::config::DOUBLE_TAP;
+    use global_hotkey::hotkey::Code;
+    let (code, mods) = { let (c, m) = config.hotkey_mut(event); (*c, *m) };
+    let label = format_hotkey(code, mods);
     let waiting = *binding == Some(event);
-    m3_setting_row(ui, theme, title, description, |ui| {
-        ui.horizontal(|ui| {
-            let text = if waiting { t("Press any key...") } else { t("Change Key") };
-            if m3_outlined_button(ui, theme, text).clicked() {
-                *binding = if waiting { None } else { Some(event) };
+    let double = mods & DOUBLE_TAP != 0;
+    let description = if double {
+        format!("{} {}", description, t("Press the key twice quickly. If one press of that key does something too, it waits a moment for the second."))
+    } else {
+        description.to_string()
+    };
+    m3_setting_row(ui, theme, title, &description, |ui| {
+        ui.vertical(|ui| {
+            ui.horizontal(|ui| {
+                let text = if waiting { t("Press any key...") } else { t("Change Key") };
+                if m3_outlined_button(ui, theme, text).clicked() {
+                    *binding = if waiting { None } else { Some(event) };
+                }
+                ui.add_space(10.0);
+                m3_keycap(ui, theme, &label);
+                if code != Code::Unidentified {
+                    ui.add_space(6.0);
+                    let chip = ui.add(egui::SelectableLabel::new(double, RichText::new("×2").size(13.0)))
+                        .on_hover_text(t("Double press: press the key twice quickly"));
+                    if chip.clicked() {
+                        crate::gui::views::hotkey_view::bind_hotkey(config, event, code, mods ^ DOUBLE_TAP);
+                    }
+                }
+            });
+            if waiting {
+                // egui never reports these keys, so they can't be pressed here.
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(t("Or pick:")).size(12.0).color(theme.on_surface_variant));
+                    for (key, name) in [(Code::Pause, "Pause"), (Code::ScrollLock, "Scroll Lock")] {
+                        if ui.small_button(name).clicked() {
+                            let m = crate::gui::views::hotkey_view::keep_double(config, event, 0);
+                            crate::gui::views::hotkey_view::bind_hotkey(config, event, key, m);
+                            *binding = None;
+                        }
+                    }
+                });
             }
-            ui.add_space(10.0);
-            m3_keycap(ui, theme, &label);
         });
     });
 }
