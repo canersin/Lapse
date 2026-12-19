@@ -1616,6 +1616,15 @@ fn render_hotkeys_tab(
             m3_setting_row(ui, theme, t("More shortcuts"), t("Save only the last seconds, take a screenshot, or mark a moment."), |ui| {
                 m3_switch(ui, theme, &mut config.extra_hotkeys);
             });
+            m3_setting_row(ui, theme, t("Double press"), t("Adds ×2 next to each shortcut: press the key twice quickly, so one key can do two things."), |ui| {
+                if m3_switch(ui, theme, &mut config.double_press).changed() && !config.double_press {
+                    // Off means plain presses again; a key now used twice keeps its first action.
+                    for event in HotkeyEvent::ALL {
+                        *config.hotkey_mut(event).1 &= !crate::config::DOUBLE_TAP;
+                    }
+                    config.clear_duplicate_hotkeys();
+                }
+            });
             if config.extra_hotkeys {
                 ui.separator();
                 hotkey_row(ui, theme, config, binding_hotkey, HotkeyEvent::SaveShort,
@@ -2340,7 +2349,7 @@ fn hotkey_row(
                 }
                 ui.add_space(10.0);
                 m3_keycap(ui, theme, &label);
-                if code != Code::Unidentified {
+                if code != Code::Unidentified && (config.double_press || double) {
                     ui.add_space(6.0);
                     let chip = ui.add(egui::SelectableLabel::new(double, RichText::new("×2").size(13.0)))
                         .on_hover_text(t("Double press: press the key twice quickly"));

@@ -364,7 +364,7 @@ Kenar çubuğunun sağ kenarını sürükleyerek daha geniş ya da daha dar yapa
 
 Hepsini Ayarlar > Kısayollar altından değiştirebilirsin. **Tuşu değiştir**'e tıkla, sonra yeni tuş kombinasyonuna bas. `Ctrl`, `Alt`, `Shift` ve `Super` herhangi bir tuşla birleştirilebilir. Son üç kısayol, **Ek kısayollar** ile birlikte kapatılabilir. `Pause` ve `Scroll Lock` tuşlarına orada basılamıyor; Lapse tuş beklerken çıkan düğmelerden seçebilirsin.
 
-**Çift basış**: Bir kısayolun yanındaki **×2**'ye tıklarsan o kısayol, tuşa hızlıca iki kez basınca çalışır. Böylece bir tuş iki iş yapabilir; örneğin `Pause` son 30 saniyeyi, iki kez `Pause` bütün replay'i kaydeder. Tuşun tek basışı da bir iş yapıyorsa, o iş ikinci bir basış gelir mi diye saniyenin üçte biri kadar bekler. Oyunların kullanmadığı bir tuş seç: Lapse klavyeyi doğrudan okuduğunda iki basış da oyuna gider. Komut satırından: `lapse bind save Double+Pause`.
+**Çift basış**: Ayarlar > Gelişmiş > Kısayollar altında **Çift basış**'ı aç, sonra bir kısayolun yanındaki **×2**'ye tıklarsan o kısayol, tuşa hızlıca iki kez basınca çalışır. Böylece bir tuş iki iş yapabilir; örneğin `Pause` son 30 saniyeyi, iki kez `Pause` bütün replay'i kaydeder. Tuşun tek basışı da bir iş yapıyorsa, o iş ikinci bir basış gelir mi diye saniyenin üçte biri kadar bekler. Oyunların kullanmadığı bir tuş seç: Lapse klavyeyi doğrudan okuduğunda iki basış da oyuna gider. Komut satırından: `lapse bind save Double+Pause`.
 
 Bir oyun kumandasıyla da replay kaydedebilirsin (varsayılan: **Select + R3** basılı tut). Ayarlar > Kısayollar > Oyun kumandası altından aç. Kumandayı okutmak için kullanıcı hesabının `input` grubunda olması gerekiyor:
 

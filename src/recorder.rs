@@ -543,6 +543,7 @@ pub fn restarts_buffer(old: &Config, new: &Config) -> bool {
         c.hotkey_marker = d.hotkey_marker;
         c.hotkey_marker_mod = d.hotkey_marker_mod;
         c.extra_hotkeys = d.extra_hotkeys;
+        c.double_press = d.double_press;
         // The gain is applied live in the mic pipe; only whether the pipe is used matters.
         c.mic_gain = if !c.noise_suppression && (c.mic_gain - 1.0).abs() >= 0.01 { 2.0 } else { 1.0 };
         c.audio_offset_ms = d.audio_offset_ms;

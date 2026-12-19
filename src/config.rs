@@ -45,6 +45,9 @@ pub struct Config {
     pub hotkey_marker_mod: u32,
     /// Bind the three shortcuts above (save last part, screenshot, marker).
     pub extra_hotkeys: bool,
+    /// Shows the ×2 (double press) choice next to each shortcut.
+    #[serde(default)]
+    pub double_press: bool,
     /// Moves the audio of saved clips (ms, positive = later) to fix A/V offset.
     pub audio_offset_ms: i32,
     /// Record in HDR (10-bit AV1/HEVC). Needs an HDR monitor and monitor capture.
@@ -513,6 +516,7 @@ impl Default for Config {
             hotkey_marker: Code::F9,
             hotkey_marker_mod: 1 << 2,
             extra_hotkeys: true,
+            double_press: false,
             audio_offset_ms: 0,
             hdr: false,
             discord_webhook: String::new(),

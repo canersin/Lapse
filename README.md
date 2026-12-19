@@ -381,8 +381,9 @@ combined with any key. The last three shortcuts can be turned off together
 with **More shortcuts**. `Pause` and `Scroll Lock` can't be pressed there; pick
 them from the buttons that show up while Lapse waits for a key.
 
-**Double press**: click **×2** next to a shortcut to fire it by pressing its key
-twice quickly. One key can do two things that way, for example `Pause` saves
+**Double press**: turn on **Double press** under Settings > Advanced > Hotkeys,
+then click **×2** next to a shortcut to fire it by pressing its key twice
+quickly. One key can do two things that way, for example `Pause` saves
 the last 30 seconds and `Pause` twice saves the whole replay. When one press of
 the key does something too, that action waits a third of a second for a
 possible second press. Pick a key games don't use: both presses still reach the
