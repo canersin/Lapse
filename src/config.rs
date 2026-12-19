@@ -88,6 +88,8 @@ pub struct Config {
     pub theme_palette: String,
     /// The color the "Custom" theme is grown from, as #RRGGBB.
     pub theme_custom_color: String,
+    /// A picture picked for "Wallpaper color" where the wallpaper isn't found; empty: automatic.
+    pub theme_wallpaper: String,
     /// "ram" keeps the replay buffer in memory, "disk" writes it to the save folder.
     pub replay_storage: String,
     /// When free memory runs low, move the replay buffer from RAM to disk.
@@ -543,6 +545,7 @@ impl Default for Config {
             game_gpu: "Auto".into(),
             theme_palette: "Midnight".into(),
             theme_custom_color: "#8B5CF6".into(),
+            theme_wallpaper: String::new(),
             replay_storage: "ram".into(),
             low_memory_guard: true,
             separate_audio_tracks: true,

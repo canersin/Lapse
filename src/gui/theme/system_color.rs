@@ -14,6 +14,22 @@ struct Found {
 }
 
 static FOUND: OnceLock<Mutex<Found>> = OnceLock::new();
+/// A picture the user picked; it wins over the desktop's wallpaper.
+static PICKED: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Sets (or with "" clears) the picked picture.
+pub fn set_picked(path: &str) {
+    let path = (!path.is_empty()).then(|| PathBuf::from(path));
+    if let Ok(mut p) = PICKED.lock() {
+        if *p != path {
+            *p = path;
+            // Read it now rather than at the next check.
+            if let Ok(mut f) = found().lock() {
+                f.wallpaper = p.as_deref().and_then(image_file).and_then(|img| main_color(&img)).or(f.wallpaper);
+            }
+        }
+    }
+}
 
 fn found() -> &'static Mutex<Found> {
     FOUND.get_or_init(|| {
@@ -41,7 +57,8 @@ fn watch() {
     let mut wall_color = None;
     loop {
         let accent = system_accent();
-        if let Some(path) = wallpaper_path() {
+        let picked = PICKED.lock().ok().and_then(|p| p.clone()).filter(|p| p.is_file());
+        if let Some(path) = picked.or_else(wallpaper_path) {
             let stamp = (path.clone(), std::fs::metadata(&path).and_then(|m| m.modified()).ok());
             if seen.as_ref() != Some(&stamp) {
                 wall_color = image_file(&path).and_then(|img| main_color(&img));
@@ -190,14 +207,38 @@ fn system_accent() -> Option<Color32> {
 
 #[cfg(target_os = "linux")]
 fn wallpaper_path() -> Option<PathBuf> {
-    let found = pywal_wallpaper()
-        .or_else(kde_wallpaper)
-        .or_else(swww_wallpaper)
-        .or_else(hyprpaper_wallpaper)
-        .or_else(swaybg_wallpaper)
-        .or_else(xfce_wallpaper)
-        .or_else(gnome_wallpaper)?;
-    picture_in(&found)
+    type Source = fn() -> Option<PathBuf>;
+    // The running desktop's own setting first: files of a desktop used earlier stay behind.
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_ascii_lowercase();
+    let own: &[Source] = match () {
+        _ if desktop.contains("kde") => &[kde_wallpaper],
+        _ if desktop.contains("cinnamon") => &[cinnamon_wallpaper],
+        _ if desktop.contains("mate") => &[mate_wallpaper],
+        _ if desktop.contains("xfce") => &[xfce_wallpaper],
+        _ if desktop.contains("lxqt") => &[lxqt_wallpaper],
+        _ if desktop.contains("lxde") => &[lxde_wallpaper],
+        _ if desktop.contains("cosmic") => &[cosmic_wallpaper],
+        _ if desktop.contains("gnome") || desktop.contains("unity") || desktop.contains("budgie") || desktop.contains("pantheon") => &[gnome_wallpaper],
+        _ => &[],
+    };
+    // Then rice tools: the ones that are running, then saved files.
+    let rest: &[Source] = &[
+        pywal_wallpaper,
+        swww_wallpaper,
+        swaybg_wallpaper,
+        hyprpaper_wallpaper,
+        wpaperd_wallpaper,
+        nitrogen_wallpaper,
+        feh_wallpaper,
+        kde_wallpaper,
+        cosmic_wallpaper,
+        xfce_wallpaper,
+        lxqt_wallpaper,
+        cinnamon_wallpaper,
+        mate_wallpaper,
+        gnome_wallpaper,
+    ];
+    own.iter().chain(rest).find_map(|source| source().and_then(|p| picture_in(&p)))
 }
 
 /// pywal / wallust write the wallpaper they colored the desktop from.
@@ -275,21 +316,110 @@ fn kde_desktop_image(text: &str, activity: Option<&str>) -> Option<String> {
         .and_then(|d| d.image)
 }
 
+/// swww (renamed awww): `swww query` prints `... image: /path` for each screen.
 #[cfg(target_os = "linux")]
 fn swww_wallpaper() -> Option<PathBuf> {
-    let out = std::process::Command::new("swww").arg("query").output().ok()?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    text.lines().find_map(|l| l.split("image: ").nth(1)).map(|p| PathBuf::from(p.trim()))
+    ["awww", "swww"].iter().find_map(|cmd| {
+        let out = std::process::Command::new(cmd).arg("query").output().ok()?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        text.lines().find_map(|l| l.split("image: ").nth(1)).map(|p| PathBuf::from(p.trim()))
+    })
 }
 
 #[cfg(target_os = "linux")]
 fn hyprpaper_wallpaper() -> Option<PathBuf> {
-    let text = std::fs::read_to_string(config_dir()?.join("hypr/hyprpaper.conf")).ok()?;
-    text.lines().find_map(|l| {
-        let (key, value) = l.split_once('=')?;
-        (key.trim() == "wallpaper").then(|| value.rsplit(',').next().unwrap_or(value).trim())
+    hyprpaper_image(&std::fs::read_to_string(config_dir()?.join("hypr/hyprpaper.conf")).ok()?).map(|p| expand_home(&p))
+}
+
+/// `wallpaper = monitor,/path`, the newer `wallpaper { path = /path }` blocks, or else
+/// the first `preload = /path`.
+#[cfg(target_os = "linux")]
+fn hyprpaper_image(text: &str) -> Option<String> {
+    let pairs = || text.lines().filter_map(|l| l.split('#').next()?.split_once('=')).map(|(k, v)| (k.trim(), v.trim()));
+    pairs()
+        .find_map(|(k, v)| match k {
+            "wallpaper" => Some(v.rsplit(',').next().unwrap_or(v).trim()),
+            "path" => Some(v),
+            _ => None,
+        })
+        .or_else(|| pairs().find_map(|(k, v)| (k == "preload").then_some(v)))
+        .filter(|v| !v.is_empty())
+        .map(str::to_string)
+}
+
+/// wpaperd: `[default]` or a screen's table with `path = "..."` (a file or a folder).
+#[cfg(target_os = "linux")]
+fn wpaperd_wallpaper() -> Option<PathBuf> {
+    ["wpaperd/config.toml", "wpaperd/wallpaper.toml"].iter().find_map(|f| {
+        let table: toml::Table = std::fs::read_to_string(config_dir()?.join(f)).ok()?.parse().ok()?;
+        let path = |t: &toml::Value| t.get("path")?.as_str().map(expand_home);
+        table.get("default").and_then(path).or_else(|| table.values().find_map(path))
     })
-    .map(expand_home)
+}
+
+/// nitrogen (X11 window managers): `file=/path` in the saved settings.
+#[cfg(target_os = "linux")]
+fn nitrogen_wallpaper() -> Option<PathBuf> {
+    let text = std::fs::read_to_string(config_dir()?.join("nitrogen/bg-saved.cfg")).ok()?;
+    text.lines().find_map(|l| l.trim().strip_prefix("file=")).map(expand_home)
+}
+
+/// feh (i3, bspwm, dwm, Openbox, ...): the last picture in the `~/.fehbg` command.
+#[cfg(target_os = "linux")]
+fn feh_wallpaper() -> Option<PathBuf> {
+    let text = std::fs::read_to_string(PathBuf::from(std::env::var_os("HOME")?).join(".fehbg")).ok()?;
+    feh_image(&text).map(|p| expand_home(&p))
+}
+
+#[cfg(target_os = "linux")]
+fn feh_image(text: &str) -> Option<String> {
+    let line = text.lines().find(|l| l.trim_start().starts_with("feh ") || l.contains("/feh "))?;
+    // feh quotes each file: 'a.png' (a quote inside is written '\'').
+    let quoted: Vec<&str> = line.split('\'').collect();
+    let last = quoted.iter().enumerate().filter(|(i, _)| i % 2 == 1).map(|(_, s)| *s).last();
+    last.map(str::to_string).or_else(|| line.split_whitespace().last().map(str::to_string))
+}
+
+#[cfg(target_os = "linux")]
+fn gsetting(schema: &str, key: &str) -> Option<String> {
+    let out = std::process::Command::new("gsettings").args(["get", schema, key]).output().ok()?;
+    let v = String::from_utf8_lossy(&out.stdout).trim().trim_matches('\'').to_string();
+    (out.status.success() && !v.is_empty()).then_some(v)
+}
+
+#[cfg(target_os = "linux")]
+fn cinnamon_wallpaper() -> Option<PathBuf> {
+    gsetting("org.cinnamon.desktop.background", "picture-uri").map(|v| file_url(&v))
+}
+
+#[cfg(target_os = "linux")]
+fn mate_wallpaper() -> Option<PathBuf> {
+    gsetting("org.mate.background", "picture-filename").map(|v| file_url(&v))
+}
+
+#[cfg(target_os = "linux")]
+fn lxqt_wallpaper() -> Option<PathBuf> {
+    let text = std::fs::read_to_string(config_dir()?.join("pcmanfm-qt/lxqt/settings.conf")).ok()?;
+    ini_value(&text, "Desktop", "Wallpaper").map(|v| expand_home(&v))
+}
+
+#[cfg(target_os = "linux")]
+fn lxde_wallpaper() -> Option<PathBuf> {
+    let text = std::fs::read_to_string(config_dir()?.join("pcmanfm/LXDE/desktop-items-0.conf")).ok()?;
+    ini_value(&text, "*", "wallpaper").map(|v| expand_home(&v))
+}
+
+/// COSMIC: `source: Path("/path")` in the background settings for all screens.
+#[cfg(target_os = "linux")]
+fn cosmic_wallpaper() -> Option<PathBuf> {
+    let text = std::fs::read_to_string(config_dir()?.join("cosmic/com.system76.CosmicBackground/v1/all")).ok()?;
+    cosmic_image(&text).map(PathBuf::from)
+}
+
+#[cfg(target_os = "linux")]
+fn cosmic_image(text: &str) -> Option<String> {
+    let rest = text.split("Path(\"").nth(1)?;
+    Some(rest.split('"').next()?.to_string())
 }
 
 /// swaybg (Sway and other wlroots desktops) is started with `-i <file>`.
@@ -316,15 +446,8 @@ fn xfce_wallpaper() -> Option<PathBuf> {
 
 #[cfg(target_os = "linux")]
 fn gnome_wallpaper() -> Option<PathBuf> {
-    let get = |key: &str| {
-        let out = std::process::Command::new("gsettings").args(["get", "org.gnome.desktop.background", key]).output().ok()?;
-        let v = String::from_utf8_lossy(&out.stdout).trim().trim_matches('\'').to_string();
-        (!v.is_empty()).then(|| file_url(&v)).filter(|p| p.exists())
-    };
-    let dark = std::process::Command::new("gsettings")
-        .args(["get", "org.gnome.desktop.interface", "color-scheme"])
-        .output()
-        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("dark"));
+    let get = |key: &str| gsetting("org.gnome.desktop.background", key).map(|v| file_url(&v)).filter(|p| p.exists());
+    let dark = gsetting("org.gnome.desktop.interface", "color-scheme").is_some_and(|v| v.contains("dark"));
     if dark { get("picture-uri-dark").or_else(|| get("picture-uri")) } else { get("picture-uri") }
 }
 
@@ -380,15 +503,17 @@ fn expand_home(s: &str) -> PathBuf {
 /// A wallpaper "package" (KDE) is a folder; use its biggest picture.
 #[cfg(target_os = "linux")]
 fn picture_in(path: &Path) -> Option<PathBuf> {
+    let is_picture = |p: &Path| p.extension().is_some_and(|e| ["png", "jpg", "jpeg", "webp", "bmp"].iter().any(|x| e.eq_ignore_ascii_case(x)));
     if path.is_file() {
-        return Some(path.to_path_buf());
+        // A GNOME slideshow is an .xml list; its pictures change, so it isn't followed.
+        return is_picture(path).then(|| path.to_path_buf());
     }
     let dir = if path.join("contents/images").is_dir() { path.join("contents/images") } else { path.to_path_buf() };
     std::fs::read_dir(dir)
         .ok()?
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| ["png", "jpg", "jpeg", "webp"].iter().any(|x| e.eq_ignore_ascii_case(x))))
+        .filter(|p| is_picture(p))
         .max_by_key(|p| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0))
 }
 
@@ -516,6 +641,36 @@ mod tests {
 [Containments][50]\nactivityId=B\nlastScreen=0\n\n[Containments][50][Wallpaper][org.kde.image][General]\nImage=/other-activity.png\n";
         assert_eq!(kde_desktop_image(appletsrc, Some("A")).as_deref(), Some("file:///main.png"));
         assert_eq!(kde_desktop_image(appletsrc, Some("B")).as_deref(), Some("/other-activity.png"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn reads_wallpaper_settings_of_other_desktops() {
+        // hyprpaper, old and new syntax.
+        assert_eq!(hyprpaper_image("preload = ~/a.png\nwallpaper = DP-1,~/b.png\n").as_deref(), Some("~/b.png"));
+        assert_eq!(hyprpaper_image("wallpaper {\n    monitor =\n    path = ~/c.jpg # mine\n}\n").as_deref(), Some("~/c.jpg"));
+        assert_eq!(hyprpaper_image("preload = /d.png\n").as_deref(), Some("/d.png"));
+        // feh's ~/.fehbg.
+        assert_eq!(feh_image("#!/bin/sh\nfeh --no-fehbg --bg-fill '/home/a/w p.jpg' \n").as_deref(), Some("/home/a/w p.jpg"));
+        assert_eq!(feh_image("feh --bg-scale '/a.png' '/b.png'\n").as_deref(), Some("/b.png"));
+        // COSMIC.
+        assert_eq!(cosmic_image("(\n    output: \"all\",\n    source: Path(\"/usr/share/backgrounds/x.jpg\"),\n)").as_deref(), Some("/usr/share/backgrounds/x.jpg"));
+        // LXDE's [*] group and LXQt's [Desktop].
+        assert_eq!(ini_value("[*]\nwallpaper_mode=crop\nwallpaper=/w.png\n", "*", "wallpaper").as_deref(), Some("/w.png"));
+        assert_eq!(ini_value("[Desktop]\nWallpaper=/q.png\n", "Desktop", "Wallpaper").as_deref(), Some("/q.png"));
+    }
+
+    #[test]
+    fn a_picked_picture_sets_the_color_at_once() {
+        let dir = std::env::temp_dir().join(format!("lapse-wall-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("red.png");
+        image::RgbImage::from_pixel(8, 8, image::Rgb([220, 30, 40])).save(&file).unwrap();
+        set_picked(file.to_str().unwrap());
+        let c = wallpaper().unwrap();
+        assert!(c.r() > 200 && c.g() < 60, "{c:?}");
+        set_picked("");
+        std::fs::remove_dir_all(dir).ok();
     }
 
     /// Prints what this desktop gives: `cargo test system_color_live -- --ignored --nocapture`.

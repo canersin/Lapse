@@ -518,7 +518,7 @@ Ayarların iki görünümü var. **Basit** çoğu kişinin ihtiyacı olanları g
 
 - **Dil**: İngilizce veya Türkçe.
 - Pencere için **renk paleti** veya **Kendi rengin**: herhangi bir renk seç, tema ondan oluşturulur, her zaman okunabilir kalır.
-- **Duvar kâğıdı rengi**: tema duvar kâğıdının ana renginden oluşturulur (KDE, GNOME, XFCE, pywal, swww, hyprpaper, swaybg, Windows) ve duvar kâğıdı değişince o da değişir.
+- **Duvar kâğıdı rengi**: tema duvar kâğıdının ana renginden oluşturulur ve duvar kâğıdı değişince o da değişir. KDE, GNOME (Budgie, Pantheon da), Cinnamon, MATE, XFCE, LXQt, LXDE, COSMIC, Windows ile pywal, swww/awww, swaybg, hyprpaper, wpaperd, nitrogen ve feh kullananlarda bulunur. Slayt gösterileri ve video duvar kâğıtları izlenmez. Duvar kâğıdı bulunamazsa **Resim seç…** ile seçtiğin bir resim kullanılır.
 - **Sistem vurgu rengi**: tema masaüstünün vurgu rengini izler (masaüstü portalı, KDE, qt6ct/qt5ct, gtk.css, GNOME, Windows) ve o değişince o da değişir.
 - **Yeni arayüz (beta)**: kartlı ana sayfa ve panellerden oluşan klip düzenleyici. Ana sayfada **Düzenle** ile kartları sürükleyebilirsin: bir kartı başka bir kartın sol ya da sağ kenarına bırakırsan aynı satıra geçerler (en fazla üç), üstüne ya da altına bırakırsan kendi satırına geçer. Düzenleyicide bir panelin sekmesini sürükleyerek taşıyabilir, yan yana koyabilir veya sekme olarak üst üste koyabilirsin. **Menü konumu** menüyü pencerenin herhangi bir kenarına koyar.
 - **Yay animasyonları** ve ne kadar **Zıplasın**.

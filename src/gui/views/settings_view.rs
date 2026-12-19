@@ -2703,7 +2703,7 @@ fn render_appearance_tab(
                 });
 
             ui.add_space(14.0);
-            follow_desktop_row(ui, theme, palette_kind);
+            follow_desktop_row(ui, theme, palette_kind, config);
             ui.add_space(10.0);
             custom_color_row(ui, theme, palette_kind, config);
         },
@@ -2712,8 +2712,13 @@ fn render_appearance_tab(
 
 /// Two cards: the theme follows the wallpaper, or the desktop's accent color. Both
 /// recolor by themselves when the wallpaper or accent changes.
-fn follow_desktop_row(ui: &mut egui::Ui, theme: &MonetTheme, palette_kind: &mut MonetPaletteKind) {
+fn follow_desktop_row(ui: &mut egui::Ui, theme: &MonetTheme, palette_kind: &mut MonetPaletteKind, config: &mut Config) {
     use crate::gui::theme::system_color;
+    if let Some(picked) = crate::gui::file_pick::take("theme_wallpaper_pick") {
+        config.theme_wallpaper = picked.to_string_lossy().into_owned();
+        system_color::set_picked(&config.theme_wallpaper);
+        *palette_kind = MonetPaletteKind::Wallpaper;
+    }
     let cards = [
         (MonetPaletteKind::Wallpaper, system_color::wallpaper(), t("Wallpaper color"), t("Follows the main color of your wallpaper.")),
         (MonetPaletteKind::System, system_color::accent(), t("System accent color"), t("Follows your desktop's accent color (KDE, GNOME, qt6ct, gtk.css, Windows).")),
@@ -2746,8 +2751,33 @@ fn follow_desktop_row(ui: &mut egui::Ui, theme: &MonetTheme, palette_kind: &mut 
                         ui.add_space(6.0);
                         ui.vertical(|ui| {
                             ui.label(RichText::new(title).size(13.0).strong().color(fg));
-                            let note = if color.is_some() { note.to_string() } else { t("Not found on this desktop yet.").to_string() };
+                            let picked = kind == MonetPaletteKind::Wallpaper && !config.theme_wallpaper.is_empty();
+                            let note = if picked {
+                                let name = std::path::Path::new(&config.theme_wallpaper).file_name().unwrap_or_default().to_string_lossy().into_owned();
+                                format!("{} {}", t("Picture:"), name)
+                            } else if color.is_some() {
+                                note.to_string()
+                            } else {
+                                t("Not found on this desktop yet.").to_string()
+                            };
                             ui.label(RichText::new(note).size(11.5).color(theme.on_surface_variant));
+                            // Where the wallpaper isn't found, a picture can be picked instead.
+                            if kind == MonetPaletteKind::Wallpaper && (picked || color.is_none()) {
+                                ui.horizontal(|ui| {
+                                    if m3_small_button_colored(ui, theme, t("Choose picture…"), theme.primary).clicked() {
+                                        crate::gui::file_pick::open(ui.ctx(), "theme_wallpaper_pick", || {
+                                            rfd::FileDialog::new()
+                                                .set_title(t("Choose your wallpaper"))
+                                                .add_filter(t("Images"), &["png", "PNG", "jpg", "JPG", "jpeg", "JPEG", "webp", "WEBP", "bmp", "BMP"])
+                                                .pick_file()
+                                        });
+                                    }
+                                    if picked && m3_small_button_colored(ui, theme, t("Find automatically"), theme.primary).clicked() {
+                                        config.theme_wallpaper.clear();
+                                        system_color::set_picked("");
+                                    }
+                                });
+                            }
                         });
                     });
                 });

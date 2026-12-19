@@ -562,7 +562,7 @@ and applied by themselves a moment after you stop.
 
 - **Language**: English or Turkish.
 - **Colour palette** for the window, or **Your own color**: pick any color and the theme is made from it, always readable.
-- **Wallpaper color**: the theme is made from the main color of your wallpaper (KDE, GNOME, XFCE, pywal, swww, hyprpaper, swaybg, Windows) and changes with it.
+- **Wallpaper color**: the theme is made from the main color of your wallpaper and changes with it. Found on KDE, GNOME (and Budgie, Pantheon), Cinnamon, MATE, XFCE, LXQt, LXDE, COSMIC, Windows, and with pywal, swww/awww, swaybg, hyprpaper, wpaperd, nitrogen and feh. Slideshows and video wallpapers are not followed. Where the wallpaper is not found, **Choose picture…** uses a picture you pick.
 - **System accent color**: the theme follows your desktop's accent color (the desktop portal, KDE, qt6ct/qt5ct, gtk.css, GNOME, Windows) and changes with it.
 - **New interface (beta)**: the card home page and the clip editor made of panels. On the home page, **Edit** lets you drag the cards: drop one on another card's left or right side to put them in one row (up to three), or above or below it for a row of its own. In the editor, drag a panel's tab to move it, put panels side by side or stack them. **Menu position** puts the menu on any edge of the window.
 - **Springy animations** and how much they **Bounce**.
