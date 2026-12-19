@@ -459,7 +459,7 @@ bindsym F10 exec lapse clip
 
 ## Ayarlar
 
-Ayarlar sekmelerde toplanmıştır. Değişiklikler **Save and Apply**'ye bastığında uygulanır.
+Ayarların iki görünümü var. **Basit** çoğu kişinin ihtiyacı olanları gösterir: kalite, replay süresi, ne kaydedileceği (her şey ya da sadece oyunlar), mikrofon, klip klasörü, oturum açınca başlatma, ana kısayollar, otomatik klipler, klip kaydedilince ne olacağı ve dil. **Gelişmiş**'te her şey var, aşağıdaki sekmelerde toplanmış. Gelişmiş'teki bir kartta bir şeyi değiştirirsen o kart Basit sayfada da görünür; altındaki **Basit'ten kaldır** onu oradan çıkarır. Değişiklikler sen durduktan kısa bir süre sonra kendiliğinden kaydedilip uygulanır.
 
 ### Kayıt
 

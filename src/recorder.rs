@@ -556,6 +556,7 @@ pub fn restarts_buffer(old: &Config, new: &Config) -> bool {
         // Window and background-job settings: the recording never reads them.
         c.mpv_preview = d.mpv_preview;
         c.advanced_settings = d.advanced_settings;
+        c.basic_cards = d.basic_cards.clone();
         c.shrink_old_enabled = d.shrink_old_enabled;
         c.shrink_old_days = d.shrink_old_days;
         c.mouse_hotkeys = d.mouse_hotkeys.clone();

@@ -172,6 +172,9 @@ pub struct Config {
     pub sidebar_collapsed: bool,
     /// Settings shows every tab; false shows the short Basic page.
     pub advanced_settings: bool,
+    /// Advanced settings cards the user changed, shown on the Basic page too.
+    #[serde(default)]
+    pub basic_cards: Vec<String>,
     /// Save a replay with your voice.
     pub voice_trigger_enabled: bool,
     /// Sensitivity for voice trigger detection (0.7 to 1.3).
@@ -579,6 +582,7 @@ impl Default for Config {
             sidebar_width: 260.0,
             sidebar_collapsed: false,
             advanced_settings: false,
+            basic_cards: Vec::new(),
             voice_trigger_enabled: false,
             voice_sensitivity: 1.0,
             voice_beep: true,

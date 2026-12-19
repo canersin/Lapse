@@ -52,7 +52,7 @@ fn note(ui: &mut egui::Ui, theme: &MonetTheme, icon: IconKind, color: egui::Colo
         });
 }
 
-fn render_capture_mode(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut Config, status: Option<&StatusResponse>) {
+pub fn render_capture_mode(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut Config, status: Option<&StatusResponse>) {
     m3_section_card(
         ui,
         theme,
@@ -292,7 +292,7 @@ const LOL_CARD: AutoClipCard = AutoClipCard {
     note: None,
 };
 
-fn render_auto_clips(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut Config, status: Option<&StatusResponse>) {
+pub fn render_auto_clips(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut Config, status: Option<&StatusResponse>) {
     let cs2_age = status.and_then(|s| s.cs2_data_age);
     let dota_age = status.and_then(|s| s.dota_data_age);
     let lol_age = status.and_then(|s| s.lol_data_age);

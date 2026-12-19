@@ -496,8 +496,13 @@ bindsym F10 exec lapse clip
 
 ## Settings
 
-Settings are grouped in tabs. Changes take effect when you press
-**Save and Apply**.
+Settings has two views. **Basic** shows what most people need: quality, replay
+length, what to record (everything or only games), microphone, clips folder,
+launch on login, the main shortcuts, automatic clips, what happens when a clip
+is saved, and language. **Advanced** has everything, grouped in the tabs below.
+When you change something in an Advanced card, that card shows on the Basic
+page too; **Remove from Basic** under it takes it off again. Changes are saved
+and applied by themselves a moment after you stop.
 
 ### Recording
 

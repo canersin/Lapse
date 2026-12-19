@@ -27,6 +27,7 @@ use crate::gui::views::capture_settings_view as capture;
 use crate::gui::views::hotkey_view::format_hotkey;
 use crate::update::{check_for_updates, get_update_state, UpdateStatus};
 
+#[derive(Clone, Copy)]
 pub struct SettingsHardwareContext<'a> {
     pub available_outputs: &'a [AudioDevice],
     pub available_inputs: &'a [AudioDevice],
@@ -195,57 +196,63 @@ pub fn render_settings(
         .auto_shrink([false; 2])
         .show(ui, |ui| {
             if config.advanced_settings {
+                let mut cx = CardCx { theme, hardware, binding_hotkey, palette_kind };
+                let mut card = |ui: &mut egui::Ui, config: &mut Config, card: BasicCard| tracked(ui, config, card, &mut cx);
                 match current_tab {
                     0 => {
                         capture::render_quality_and_buffer(ui, theme, config, hardware.available_monitors);
                         if !cfg!(windows) {
                             ui.add_space(14.0);
-                            capture::render_hdr(ui, theme, config);
+                            card(ui, config, BasicCard::Hdr);
                         }
                         ui.add_space(14.0);
-                        render_recording_tab(ui, theme, config, hardware);
+                        card(ui, config, BasicCard::Recording);
                         ui.add_space(14.0);
                         capture::render_save_behavior(ui, theme, config);
                     }
-                    1 => crate::gui::views::games_view::render_games_tab(ui, theme, config, hardware.status),
+                    1 => {
+                        // What to record is on the Basic page already; the rest can be kept.
+                        let tab: u8 = ui.data(|d| d.get_temp(egui::Id::new("lapse_games_subtab"))).unwrap_or(0);
+                        card(ui, config, if tab == 0 { BasicCard::Games } else { BasicCard::AutoClips });
+                    }
                     2 => {
-                        let status = hardware.status;
-                        render_audio_tab(ui, theme, config, hardware);
+                        card(ui, config, BasicCard::Audio);
                         if !cfg!(windows) {
                             ui.add_space(14.0);
-                            capture::render_audio_tracks(ui, theme, config);
+                            card(ui, config, BasicCard::AudioTracks);
                         }
                         ui.add_space(14.0);
-                        crate::gui::views::sync_view::render_audio_sync(ui, theme, config, status);
+                        card(ui, config, BasicCard::AudioSync);
                     }
                     3 => {
-                        render_hotkeys_tab(ui, theme, config, binding_hotkey);
+                        card(ui, config, BasicCard::Hotkeys);
                         ui.add_space(14.0);
-                        render_voice_trigger_card(ui, theme, config);
+                        card(ui, config, BasicCard::Voice);
                     }
                     4 => {
                         render_services_tab(ui, theme, config);
                         ui.add_space(14.0);
-                        capture::render_storage_limit(ui, theme, config);
+                        card(ui, config, BasicCard::Storage);
                         ui.add_space(14.0);
-                        capture::render_discord(ui, theme, config);
+                        card(ui, config, BasicCard::Discord);
                         ui.add_space(14.0);
                         render_streamable(ui, theme);
                         ui.add_space(14.0);
-                        render_sharing(ui, theme, config);
+                        card(ui, config, BasicCard::Sharing);
                     }
                     5 => {
                         capture::render_language(ui, theme, config);
                         ui.add_space(14.0);
-                        render_interface_card(ui, theme, config);
+                        card(ui, config, BasicCard::Interface);
                         ui.add_space(14.0);
-                        render_appearance_tab(ui, theme, palette_kind, config);
+                        card(ui, config, BasicCard::Appearance);
                     }
-                    6 => render_updates_tab(ui, theme, config),
-                    _ => render_advanced_tab(ui, theme, config, hardware),
+                    6 => card(ui, config, BasicCard::Updates),
+                    _ => card(ui, config, BasicCard::System),
                 }
             } else {
-                render_basic_page(ui, theme, config, hardware, binding_hotkey);
+                let mut cx = CardCx { theme, hardware, binding_hotkey, palette_kind };
+                render_basic_page(ui, config, &mut cx);
             }
             let palette_name = format!("{:?}", palette_kind);
             if config.theme_palette != palette_name {
@@ -278,14 +285,117 @@ pub fn render_settings(
     }
 }
 
-fn render_basic_page(
-    ui: &mut egui::Ui,
-    theme: &MonetTheme,
-    config: &mut Config,
-    hardware: SettingsHardwareContext<'_>,
-    binding_hotkey: &mut Option<HotkeyEvent>,
-) {
-    capture::render_quality_and_buffer(ui, theme, config, hardware.available_monitors);
+/// Advanced settings cards that also show on the Basic page once you change something
+/// in them (the Basic page stays short until you need more).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum BasicCard {
+    Hdr,
+    Recording,
+    Games,
+    AutoClips,
+    Audio,
+    AudioTracks,
+    AudioSync,
+    Hotkeys,
+    Voice,
+    Storage,
+    Discord,
+    Sharing,
+    Interface,
+    Appearance,
+    Updates,
+    System,
+}
+
+impl BasicCard {
+    const ALL: [BasicCard; 16] = [
+        BasicCard::Hdr, BasicCard::Recording, BasicCard::Games, BasicCard::AutoClips, BasicCard::Audio,
+        BasicCard::AudioTracks, BasicCard::AudioSync, BasicCard::Hotkeys, BasicCard::Voice, BasicCard::Storage,
+        BasicCard::Discord, BasicCard::Sharing, BasicCard::Interface, BasicCard::Appearance, BasicCard::Updates,
+        BasicCard::System,
+    ];
+
+    fn id(self) -> &'static str {
+        match self {
+            BasicCard::Hdr => "hdr",
+            BasicCard::Recording => "recording",
+            BasicCard::Games => "games",
+            BasicCard::AutoClips => "auto_clips",
+            BasicCard::Audio => "audio",
+            BasicCard::AudioTracks => "audio_tracks",
+            BasicCard::AudioSync => "audio_sync",
+            BasicCard::Hotkeys => "hotkeys",
+            BasicCard::Voice => "voice",
+            BasicCard::Storage => "storage",
+            BasicCard::Discord => "discord",
+            BasicCard::Sharing => "sharing",
+            BasicCard::Interface => "interface",
+            BasicCard::Appearance => "appearance",
+            BasicCard::Updates => "updates",
+            BasicCard::System => "system",
+        }
+    }
+
+    fn from_id(id: &str) -> Option<BasicCard> {
+        BasicCard::ALL.into_iter().find(|c| c.id() == id)
+    }
+}
+
+/// What the settings cards need besides the config.
+struct CardCx<'a, 'h> {
+    theme: &'a MonetTheme,
+    hardware: SettingsHardwareContext<'h>,
+    binding_hotkey: &'a mut Option<HotkeyEvent>,
+    palette_kind: &'a mut MonetPaletteKind,
+}
+
+fn draw_card(ui: &mut egui::Ui, config: &mut Config, card: BasicCard, cx: &mut CardCx) {
+    let theme = cx.theme;
+    let status = cx.hardware.status;
+    match card {
+        BasicCard::Hdr => capture::render_hdr(ui, theme, config),
+        BasicCard::Recording => render_recording_tab(ui, theme, config, cx.hardware),
+        BasicCard::Games => crate::gui::views::games_view::render_games_tab(ui, theme, config, status),
+        BasicCard::AutoClips => crate::gui::views::games_view::render_auto_clips(ui, theme, config, status),
+        BasicCard::Audio => render_audio_tab(ui, theme, config, cx.hardware),
+        BasicCard::AudioTracks => capture::render_audio_tracks(ui, theme, config),
+        BasicCard::AudioSync => crate::gui::views::sync_view::render_audio_sync(ui, theme, config, status),
+        BasicCard::Hotkeys => render_hotkeys_tab(ui, theme, config, cx.binding_hotkey),
+        BasicCard::Voice => render_voice_trigger_card(ui, theme, config),
+        BasicCard::Storage => capture::render_storage_limit(ui, theme, config),
+        BasicCard::Discord => capture::render_discord(ui, theme, config),
+        BasicCard::Sharing => render_sharing(ui, theme, config),
+        BasicCard::Interface => render_interface_card(ui, theme, config),
+        BasicCard::Appearance => render_appearance_tab(ui, theme, cx.palette_kind, config),
+        BasicCard::Updates => render_updates_tab(ui, theme, config),
+        BasicCard::System => render_advanced_tab(ui, theme, config, cx.hardware),
+    }
+}
+
+/// Draws an Advanced card; when the user changes something in it, it joins the Basic page.
+fn tracked(ui: &mut egui::Ui, config: &mut Config, card: BasicCard, cx: &mut CardCx) {
+    let before = config.clone();
+    let palette = *cx.palette_kind;
+    draw_card(ui, config, card, cx);
+    // Only the user's own clicks and keys count, not a card tidying a value up.
+    let by_user = ui.input(|i| {
+        i.pointer.any_down()
+            || i.pointer.any_released()
+            || i.events.iter().any(|e| matches!(e, egui::Event::Key { pressed: true, .. } | egui::Event::Text(_) | egui::Event::Paste(_)))
+    });
+    let mut after = config.clone();
+    // What to record is on the Basic page already.
+    after.capture_mode = before.capture_mode.clone();
+    let changed = after != before || *cx.palette_kind != palette;
+    if changed && by_user && !config.basic_cards.iter().any(|c| c == card.id()) {
+        config.basic_cards.push(card.id().to_string());
+    }
+}
+
+fn render_basic_page(ui: &mut egui::Ui, config: &mut Config, cx: &mut CardCx) {
+    let theme = cx.theme;
+    let kept: Vec<BasicCard> = config.basic_cards.iter().filter_map(|id| BasicCard::from_id(id)).collect();
+    capture::render_quality_and_buffer(ui, theme, config, cx.hardware.available_monitors);
     ui.add_space(14.0);
 
     m3_section_card(
@@ -315,6 +425,13 @@ fn render_basic_page(
 
             ui.separator();
 
+            m3_setting_row(ui, theme, t("What to record"), t("Record everything, or only while a game is open."), |ui| {
+                let options = [("desktop".to_string(), t("Desktop")), ("game".to_string(), t("Games only"))];
+                crate::gui::components::segmented::segmented(ui, theme, "basic_capture_mode", &mut config.capture_mode, &options, 110.0);
+            });
+
+            ui.separator();
+
             m3_setting_row(
                 ui,
                 theme,
@@ -339,35 +456,47 @@ fn render_basic_page(
     );
     ui.add_space(14.0);
 
-    m3_section_card(
-        ui,
-        theme,
-        Some(IconKind::Keyboard),
-        t("Shortcuts"),
-        None,
-        |ui| {
+    if kept.contains(&BasicCard::Hotkeys) {
+        kept_card(ui, config, BasicCard::Hotkeys, cx);
+    } else {
+        let binding_hotkey = &mut *cx.binding_hotkey;
+        m3_section_card(ui, theme, Some(IconKind::Keyboard), t("Shortcuts"), None, |ui| {
             hotkey_error_banner(ui, theme);
-            hotkey_row(
-                ui,
-                theme,
-                config,
-                binding_hotkey,
-                HotkeyEvent::SaveReplay,
-                t("Save Instant Replay Buffer"),
-                t("Saves recent gameplay buffer to your clips library directory"),
-            );
+            shortcut_reach_note(ui, theme, config);
+            hotkey_row(ui, theme, config, binding_hotkey, HotkeyEvent::SaveReplay,
+                t("Save Instant Replay Buffer"), t("Saves recent gameplay buffer to your clips library directory"));
             ui.separator();
-            hotkey_row(
-                ui,
-                theme,
-                config,
-                binding_hotkey,
-                HotkeyEvent::ToggleRecord,
-                t("Toggle Manual Recording"),
-                t("Starts or stops manual continuous gameplay video capture"),
-            );
-        },
-    );
+            hotkey_row(ui, theme, config, binding_hotkey, HotkeyEvent::ToggleRecord,
+                t("Toggle Manual Recording"), t("Starts or stops manual continuous gameplay video capture"));
+            if config.extra_hotkeys {
+                ui.separator();
+                hotkey_row(ui, theme, config, binding_hotkey, HotkeyEvent::SaveShort,
+                    t("Save the last seconds"), t("Keeps the buffer running; good for quick moments."));
+                m3_setting_row(ui, theme, t("Length"), "", |ui| {
+                    let options = [(300u32, "5 min"), (60u32, "60 s"), (30u32, "30 s"), (10u32, "10 s")];
+                    crate::gui::components::segmented::segmented(ui, theme, "short_save_seconds", &mut config.short_save_seconds, &options, 62.0);
+                });
+            }
+        });
+    }
+    ui.add_space(14.0);
+
+    if kept.contains(&BasicCard::AutoClips) {
+        kept_card(ui, config, BasicCard::AutoClips, cx);
+    } else {
+        m3_section_card(ui, theme, Some(IconKind::Bolt), t("Automatic clips"),
+            Some(t("Saves your kills by itself, through the games' official interfaces. More options are in Advanced > Games.")), |ui| {
+            for (name, on) in [
+                ("Counter-Strike 2", &mut config.cs2_auto_clip),
+                ("Dota 2", &mut config.dota_auto_clip),
+                ("League of Legends", &mut config.lol_auto_clip),
+            ] {
+                m3_setting_row(ui, theme, name, "", |ui| {
+                    m3_switch(ui, theme, on);
+                });
+            }
+        });
+    }
     ui.add_space(14.0);
 
     capture::render_save_behavior(ui, theme, config);
@@ -376,12 +505,30 @@ fn render_basic_page(
     capture::render_language(ui, theme, config);
     ui.add_space(14.0);
 
+    for card in kept {
+        if !matches!(card, BasicCard::Hotkeys | BasicCard::AutoClips) {
+            kept_card(ui, config, card, cx);
+            ui.add_space(14.0);
+        }
+    }
+
     ui.vertical_centered(|ui| {
         ui.label(
-            RichText::new(t("Encoders, audio tracks, games, services and more are in Advanced."))
+            RichText::new(t("Encoders, audio tracks, games, services and more are in Advanced. A card you change there shows here too."))
                 .size(12.5)
                 .color(theme.on_surface_variant),
         );
+    });
+}
+
+/// A card kept from Advanced, with a way to take it off the Basic page again.
+fn kept_card(ui: &mut egui::Ui, config: &mut Config, card: BasicCard, cx: &mut CardCx) {
+    draw_card(ui, config, card, cx);
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+        let remove = ui.add(egui::Button::new(RichText::new(t("Remove from Basic")).size(12.0).color(cx.theme.on_surface_variant)).frame(false));
+        if remove.clicked() {
+            config.basic_cards.retain(|c| c != card.id());
+        }
     });
 }
 
