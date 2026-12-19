@@ -260,6 +260,8 @@ struct Edit {
     /// Each card's place last frame, relative to the grid's corner: where the
     /// pointer is over, and the heights the next layout starts from.
     targets: Vec<(Card, Rect)>,
+    /// Each card's own height last frame (before stretching to its row).
+    natural: Vec<(Card, f32)>,
 }
 
 fn status_card(ui: &mut egui::Ui, h: &mut Home<'_>) {
@@ -271,7 +273,12 @@ fn status_card(ui: &mut egui::Ui, h: &mut Home<'_>) {
     let hotkey = format_hotkey(h.config.hotkey_replay, h.config.hotkey_replay_mod);
     ui.horizontal(|ui| {
         let (logo, _) = ui.allocate_exact_size(Vec2::splat(52.0), Sense::hover());
-        draw_lapse_logo_flipped(ui.painter(), logo, theme.surface_container_highest, theme.on_surface, 1.0);
+        // Five quick clicks: the rewind easter egg, as on the classic home page.
+        let (flip, rewind) = super::home_view::logo_flip_egg(ui, logo);
+        draw_lapse_logo_flipped(ui.painter(), logo, theme.surface_container_highest, theme.on_surface, flip);
+        if let Some((t, seed)) = rewind {
+            crate::gui::components::rewind_egg::paint_rewind(ui.ctx(), theme, t, seed);
+        }
         ui.add_space(12.0);
         ui.vertical(|ui| {
             ui.horizontal_wrapped(|ui| {
@@ -386,7 +393,9 @@ fn header(ui: &mut egui::Ui, theme: &MonetTheme, edit: &mut Edit, slots: &mut Ve
 
 /// Draws one card in `rect` (its height is ignored; the card is as tall as its content)
 /// and returns where it ended up.
-fn draw_card(ui: &mut egui::Ui, h: &mut Home<'_>, card: Card, rect: Rect, lifted: bool) -> Rect {
+/// Framed cards are stretched to `min_h` (the tallest card of their row), so a row has
+/// no gap under its shorter cards. Returns the drawn rect and the content's own height.
+fn draw_card(ui: &mut egui::Ui, h: &mut Home<'_>, card: Card, rect: Rect, lifted: bool, min_h: f32) -> (Rect, f32) {
     let theme = h.theme;
     let max = Rect::from_min_size(rect.min, Vec2::new(rect.width(), f32::INFINITY));
     let mut child = ui.child_ui(max, egui::Layout::top_down(egui::Align::Min));
@@ -399,7 +408,7 @@ fn draw_card(ui: &mut egui::Ui, h: &mut Home<'_>, card: Card, rect: Rect, lifted
         ));
     }
     if card.framed() {
-        egui::Frame::none()
+        let framed = egui::Frame::none()
             .fill(if lifted { theme.surface_container_high } else { theme.surface_container })
             .stroke(Stroke::new(1.0_f32, if lifted { theme.primary } else { theme.outline_variant }))
             .rounding(M3Shapes::LARGE)
@@ -407,11 +416,19 @@ fn draw_card(ui: &mut egui::Ui, h: &mut Home<'_>, card: Card, rect: Rect, lifted
             .show(&mut child, |ui| {
                 ui.set_width(ui.available_width());
                 card_body(ui, h, card);
-            })
-            .response
-            .rect
+                let natural = ui.min_rect().height() + 2.0 * 18.0;
+                // set_min_height counts from the cursor, so add just what is missing.
+                // (add_space puts the usual gap before the space too.)
+                let missing = min_h - natural - ui.spacing().item_spacing.y;
+                if missing > 0.5 {
+                    ui.add_space(missing);
+                }
+                natural
+            });
+        (framed.response.rect, framed.inner)
     } else {
-        child.scope(|ui| card_body(ui, h, card)).response.rect
+        let r = child.scope(|ui| card_body(ui, h, card)).response.rect;
+        (r, r.height())
     }
 }
 
@@ -439,13 +456,18 @@ pub fn show(ui: &mut egui::Ui, h: &mut Home<'_>) {
         let mut hide: Option<Card> = None;
         let mut carried: Option<(Card, Rect)> = None;
 
-        let placed: Vec<(Card, u32, bool)> = rows(&slots)
+        let all_rows = rows(&slots);
+        let placed: Vec<(Card, u32, bool, usize)> = all_rows
             .iter()
-            .flat_map(|row| row.iter().copied().zip(spans(row, width)).enumerate().map(|(i, (c, sp))| (c, sp, i == 0)))
+            .enumerate()
+            .flat_map(|(r, row)| row.iter().copied().zip(spans(row, width)).enumerate().map(move |(i, (c, sp))| (c, sp, i == 0, r)))
             .collect();
+        let natural = |card: Card| edit.natural.iter().find(|(c, _)| *c == card).map_or(120.0, |(_, h)| *h);
+        let row_h: Vec<f32> = all_rows.iter().map(|row| row.iter().map(|c| natural(*c)).fold(0.0, f32::max)).collect();
+        let mut naturals = Vec::new();
         let wide = width >= 900.0;
         let row_len = |card: Card| rows(&slots).into_iter().find(|r| r.contains(&card)).map_or(1, |r| r.len());
-        for &(card, span, first) in &placed {
+        for &(card, span, first, row) in &placed {
             let slot = Slot { card, hidden: false, beside: None };
             // Each row starts under everything above it (in a narrow window, each card).
             if first || !wide {
@@ -454,7 +476,8 @@ pub fn show(ui: &mut egui::Ui, h: &mut Home<'_>) {
             }
             let (col, top) = sky.place(span);
             let w = span as f32 * col_w + (span - 1) as f32 * GAP;
-            let last_h = edit.targets.iter().find(|(c, _)| *c == slot.card).map_or(120.0, |(_, r)| r.height());
+            // Side by side, a row is as tall as its tallest card; stacked, each card its own.
+            let last_h = if wide { row_h[row] } else { natural(card) };
             // Relative to the grid, so scrolling doesn't set the springs off.
             let target = Rect::from_min_size(Pos2::new(col as f32 * (col_w + GAP), top), Vec2::new(w, last_h));
             let moved = slide_rect(ui.ctx(), egui::Id::new(("home_card_pos", slot.card)), target).translate(origin.to_vec2());
@@ -468,8 +491,13 @@ pub fn show(ui: &mut egui::Ui, h: &mut Home<'_>) {
                 carried = Some((slot.card, hole));
                 hole
             } else {
-                draw_card(ui, h, slot.card, moved, false)
+                let (r, nat) = draw_card(ui, h, slot.card, moved, false, last_h);
+                naturals.push((slot.card, nat));
+                r
             };
+            if carrying {
+                naturals.push((slot.card, natural(card)));
+            }
             let height = if carrying { last_h } else { rect.height() };
             sky.fill(col, span, top + height + GAP);
             targets.push((slot.card, Rect::from_min_size(target.min, Vec2::new(w, height))));
@@ -504,7 +532,7 @@ pub fn show(ui: &mut egui::Ui, h: &mut Home<'_>) {
         if let (Some((card, grab)), Some((_, hole))) = (edit.dragging, carried) {
             let at = pointer.map_or(hole.min, |p| p - grab);
             let follow = slide_rect(ui.ctx(), egui::Id::new(("home_card_carry", card)), Rect::from_min_size(at, hole.size()));
-            let drawn = draw_card(ui, h, card, follow, true);
+            let (drawn, _) = draw_card(ui, h, card, follow, true, 0.0);
             // Keep the drag alive on the card that moved under the pointer.
             ui.interact(drawn, egui::Id::new(("home_card_move", card)), Sense::drag());
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
@@ -547,6 +575,7 @@ pub fn show(ui: &mut egui::Ui, h: &mut Home<'_>) {
             }
         }
         edit.targets = targets;
+        edit.natural = naturals;
         ui.add_space(20.0);
     });
 

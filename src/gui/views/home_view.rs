@@ -475,14 +475,15 @@ pub(super) fn games_section(ui: &mut egui::Ui, h: &mut Home<'_>) {
 /// 5 rapid clicks on the home logo flip the hourglass to "rewind" while the full-window
 /// rewind plays. Returns the logo's flip, and the seconds since the egg started with a
 /// seed that differs for each run.
-fn logo_flip_egg(ui: &egui::Ui, rect: Rect) -> (f32, Option<(f32, u64)>) {
+pub(crate) fn logo_flip_egg(ui: &egui::Ui, rect: Rect) -> (f32, Option<(f32, u64)>) {
     const FLIP_SECS: f64 = 0.8;
     const HOLD_SECS: f64 = REWIND_SECS as f64 - FLIP_SECS;
     const TOTAL_SECS: f64 = FLIP_SECS + HOLD_SECS + FLIP_SECS;
 
-    let resp = ui.interact(rect, ui.id().with("logo_egg"), egui::Sense::click());
-    let clicks_id = ui.id().with("logo_egg_clicks");
-    let anim_id = ui.id().with("logo_egg_start");
+    // Fixed ids: the classic and the new home page share the egg.
+    let resp = ui.interact(rect, egui::Id::new("logo_egg"), egui::Sense::click());
+    let clicks_id = egui::Id::new("logo_egg_clicks");
+    let anim_id = egui::Id::new("logo_egg_start");
     let now = ui.ctx().input(|i| i.time);
 
     let mut anim_start = ui.data(|d| d.get_temp::<Option<f64>>(anim_id)).flatten();
@@ -494,7 +495,9 @@ fn logo_flip_egg(ui: &egui::Ui, rect: Rect) -> (f32, Option<(f32, u64)>) {
         count += 1;
         if count >= 5 {
             anim_start = Some(now);
-            crate::sound::play_rewind();
+            if !cfg!(test) {
+                crate::sound::play_rewind();
+            }
             ui.data_mut(|d| {
                 d.insert_temp(anim_id, anim_start);
                 d.insert_temp(clicks_id, (0u8, now));
@@ -689,5 +692,35 @@ fn render_expressive_stat_card(
 
     if resp.clicked() {
         on_click();
+    }
+}
+
+#[cfg(test)]
+mod egg_tests {
+    use eframe::egui::{self, pos2, Event, PointerButton, RawInput, Rect, Vec2};
+
+    #[test]
+    fn five_quick_clicks_on_the_logo_start_the_rewind() {
+        let ctx = egui::Context::default();
+        let logo = Rect::from_min_size(pos2(40.0, 40.0), Vec2::splat(52.0));
+        let p = logo.center();
+        let mut started = false;
+        let mut time = 0.0;
+        for frame in 0..30 {
+            time += 0.05;
+            let mut input = RawInput { time: Some(time), ..Default::default() };
+            input.events.push(Event::PointerMoved(p));
+            // Press on even frames, release on odd ones: five clicks.
+            if frame < 10 {
+                input.events.push(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: frame % 2 == 0, modifiers: Default::default() });
+            }
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let (_, rewind) = super::logo_flip_egg(ui, logo);
+                    started |= rewind.is_some();
+                });
+            });
+        }
+        assert!(started, "the rewind never started");
     }
 }
