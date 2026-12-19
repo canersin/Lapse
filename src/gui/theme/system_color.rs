@@ -210,11 +210,69 @@ fn pywal_wallpaper() -> Option<PathBuf> {
 
 #[cfg(target_os = "linux")]
 fn kde_wallpaper() -> Option<PathBuf> {
-    let text = std::fs::read_to_string(config_dir()?.join("plasma-org.kde.plasma.desktop-appletsrc")).ok()?;
-    text.lines()
-        .filter_map(|l| l.trim().strip_prefix("Image="))
-        .map(file_url)
-        .find(|p| p.exists())
+    let dir = config_dir()?;
+    let text = std::fs::read_to_string(dir.join("plasma-org.kde.plasma.desktop-appletsrc")).ok()?;
+    let activities = std::fs::read_to_string(dir.join("kactivitymanagerdrc")).unwrap_or_default();
+    let activity = ini_value(&activities, "main", "currentActivity").or_else(|| {
+        // One activity and no "current" written: that one.
+        let mut in_list = false;
+        activities.lines().find_map(|l| {
+            let l = l.trim();
+            if l.starts_with('[') {
+                in_list = l == "[activities]";
+                return None;
+            }
+            in_list.then(|| l.split_once('=').map(|(k, _)| k.to_string())).flatten()
+        })
+    });
+    kde_desktop_image(&text, activity.as_deref()).map(|p| file_url(&p)).filter(|p| p.exists())
+}
+
+/// The picture of the main screen's desktop. The file also keeps wallpapers of desktops
+/// that are gone (a `[Containments][N][Wallpaper]...` group without `[Containments][N]`)
+/// and of other screens and activities, so those are skipped.
+#[cfg(target_os = "linux")]
+fn kde_desktop_image(text: &str, activity: Option<&str>) -> Option<String> {
+    #[derive(Default)]
+    struct Desk {
+        exists: bool,
+        activity: String,
+        screen: Option<i32>,
+        image: Option<String>,
+    }
+    let mut desks: std::collections::BTreeMap<String, Desk> = Default::default();
+    let mut current: Option<(String, bool)> = None; // (id, in the image's General group)
+    for line in text.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("[Containments][") {
+            let (id, tail) = rest.split_once(']').unwrap_or((rest, ""));
+            let desk = desks.entry(id.to_string()).or_default();
+            if tail.is_empty() {
+                desk.exists = true;
+            }
+            current = Some((id.to_string(), tail == "[Wallpaper][org.kde.image][General]"));
+            continue;
+        }
+        if line.starts_with('[') {
+            current = None;
+            continue;
+        }
+        let (Some((id, in_image)), Some((k, v))) = (&current, line.split_once('=')) else { continue };
+        let desk = desks.entry(id.clone()).or_default();
+        match (k.trim(), *in_image) {
+            ("Image", true) => desk.image = Some(v.trim().to_string()),
+            ("activityId", false) => desk.activity = v.trim().to_string(),
+            ("lastScreen", false) => desk.screen = v.trim().parse().ok(),
+            _ => {}
+        }
+    }
+    desks
+        .into_values()
+        .filter(|d| d.exists && d.image.is_some() && d.screen.is_some_and(|s| s >= 0))
+        // Panels have no activity; the current activity's desktops first, then the main screen.
+        .filter(|d| !d.activity.is_empty())
+        .min_by_key(|d| (activity.is_some_and(|a| a != d.activity), d.screen))
+        .and_then(|d| d.image)
 }
 
 #[cfg(target_os = "linux")]
@@ -447,6 +505,17 @@ mod tests {
         assert_eq!(hex("#ff3daee9"), Some(Color32::from_rgb(0x3d, 0xae, 0xe9)));
         assert_eq!(hex("#abc"), Some(Color32::from_rgb(0xaa, 0xbb, 0xcc)));
         assert_eq!(file_url("file:///home/a/My%20Pics/w.png"), PathBuf::from("/home/a/My Pics/w.png"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn kde_takes_the_main_screen_of_the_current_activity() {
+        let appletsrc = "[Containments][4][Wallpaper][org.kde.image][General]\nImage=/old.png\n\n\
+[Containments][43]\nactivityId=A\nlastScreen=1\n\n[Containments][43][Wallpaper][org.kde.image][General]\nImage=file:///second.png\n\n\
+[Containments][44]\nactivityId=A\nlastScreen=0\n\n[Containments][44][Wallpaper][org.kde.image][General]\nImage=file:///main.png\n\n\
+[Containments][50]\nactivityId=B\nlastScreen=0\n\n[Containments][50][Wallpaper][org.kde.image][General]\nImage=/other-activity.png\n";
+        assert_eq!(kde_desktop_image(appletsrc, Some("A")).as_deref(), Some("file:///main.png"));
+        assert_eq!(kde_desktop_image(appletsrc, Some("B")).as_deref(), Some("/other-activity.png"));
     }
 
     /// Prints what this desktop gives: `cargo test system_color_live -- --ignored --nocapture`.
