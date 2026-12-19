@@ -1,5 +1,7 @@
 # Lapse
 
+**English** | [Türkçe](README.tr.md)
+
 A replay recorder and clip editor for games on Linux and Windows, written in Rust.
 
 Lapse keeps the last minutes of your screen in a buffer. Press a key, and that
@@ -407,9 +409,161 @@ window) or Lapse itself is in front.
 You can also bind keys in the desktop's own config to Lapse commands; see
 [Command line](#command-line) for examples.
 
-### Clip editor
+### Clip editor keys
 
-Click a clip in the library to open it. Edits: selection, cuts, videos, effects, text and media, crop, cover: are saved under the config folder and come back when you reopen the clip.
+| Key | Action |
+|---|---|
+| `Space` or `K` | Play / pause |
+| `Left` / `Right` | Back / forward 5 seconds (with `Shift`: 1 second) |
+| `J` / `L` | Back / forward 10 seconds |
+| `,` / `.` | Previous / next frame |
+| `Up` / `Down` | Volume |
+| `M` | Mute |
+| `0` to `9` | Jump to 0% to 90% of the clip |
+| `Home` / `End` | Jump to the start / end |
+| `I` / `O` (or `[` / `]`) | Set the start / end of the selection |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / redo (`Ctrl+Shift+Z` redoes too) |
+| `Delete` | Remove the selected text, sticker or overlay |
+| `Ctrl+V` | Add a copied image, video or sound file |
+| `F` or double-click | Fullscreen (`Esc` leaves it) |
+
+## Command line
+
+Every command talks to the running daemon. Start it first with `lapse start`.
+
+| Command | What it does |
+|---|---|
+| `lapse start` | Start the daemon and open the window |
+| `lapse start --no-gui` | Start only the daemon |
+| `lapse stop` | Stop the replay buffer or the recording (the daemon keeps running) |
+| `lapse replay` | Start the replay buffer again |
+| `lapse record` | Start a normal recording |
+| `lapse gui` | Open the window (brings it to the front if it is already open) |
+| `lapse clip` | Save the replay buffer (same as `F10`) |
+| `lapse save-last [seconds]` | Save only the last seconds, e.g. `lapse save-last 30` |
+| `lapse screenshot` | Save a PNG of the recorded monitor |
+| `lapse mark` | Mark this moment for the next saved clip |
+| `lapse status` | Show whether the daemon runs, what it records, and any share link |
+| `lapse clips` | List saved clips (`--json` for scripts) |
+| `lapse info <clip>` | Length, size and audio tracks as JSON |
+| `lapse rename <clip> <name>` | Rename a clip |
+| `lapse delete <clip>` | Delete a clip |
+| `lapse favorite <clip>` | Mark a clip as a favourite |
+| `lapse export <clip> <s> <e> [fast\|precise\|discord\|web]` | Cut a clip from `<s>` to `<e>` seconds. Options: `--crop 9:16\|1:1\|16:9`, `--text T`, `--text-pos top\|middle\|bottom`, `--volume TRACK=0..2`, `--normalize`, `--speed 0.5..4`, `--cut FROM-TO` (repeatable), `--blur light\|strong` |
+| `lapse frame <clip> <s> [width]` | Print one JPEG picture of the clip at `<s>` seconds |
+| `lapse preview <clip>` | Make a small copy for quick playback |
+| `lapse upload <clip> [<s> <e>] [options]` | Upload to catbox.moe (or your own uploader) and print the link |
+| `lapse discord <clip> [<s> <e>] [options]` | Send a clip to the Discord webhook from the settings |
+| `lapse streamable <clip> [<s> <e>] [options]` | Upload to Streamable and print the link |
+| `lapse shrink [--dry-run]` | Shrink clips older than the set days now (or only list them) |
+| `lapse share [clip]` | Get a public link for a clip (the newest one if none is given) |
+| `lapse reload` | Make the daemon re-read the configuration file |
+| `lapse config` | Print the configuration file and its path |
+| `lapse open-config` | Open the configuration file in `$EDITOR` |
+| `lapse list-keys` | List key names that can be used for shortcuts |
+| `lapse hotkeys` | Show the shortcuts |
+| `lapse bind <save\|record\|short\|screenshot\|marker> <key>` | Change a shortcut, e.g. `lapse bind save Mouse4` for a mouse side button, or `none` to clear it |
+| `lapse state` | Recorder state and the main settings as JSON |
+| `lapse set <setting> <value>` | Change one of those settings (`replay_seconds`, `preset`, `mic`, ...) |
+| `lapse doctor` | Check GPU, audio, init system and tools, and print what is missing |
+| `lapse gpus` | Show the graphics cards and the dual GPU setup |
+| `lapse run -- <command>` | Start a game on the game GPU (see [Dual GPU recording](#dual-gpu-recording)) |
+| `lapse uninstall` | Remove the autostart entry (keeps clips and settings) |
+| `lapse help` | Show this list |
+
+The commands make it easy to bind Lapse in a window manager. For example in
+Hyprland:
+
+```
+bind = , F10, exec, lapse clip
+bind = SHIFT, F10, exec, lapse save-last 30
+```
+
+or in Sway:
+
+```
+bindsym F10 exec lapse clip
+```
+
+## Settings
+
+Settings are grouped in tabs. Changes take effect when you press
+**Save and Apply**.
+
+### Recording
+
+- **Quick quality**: Light, Balanced, High, Ultra or Custom. Each sets the codec quality, bitrate and frame rate together, and shows how much memory the buffer will use.
+- **Replay buffer storage**: RAM is fastest. Disk saves memory, which helps with long or 4K buffers.
+- **HDR**: record 10-bit HEVC or AV1. Only useful when HDR is on for your monitor; HDR clips look pale on normal screens and on many websites.
+- **Graphics card**: which GPU captures and encodes. **Auto** uses the card your monitor is connected to.
+- **Video codec**: AV1 gives the best quality for the size, HEVC is widely supported, H.264 plays everywhere.
+- **Quality and bitrate**: a fixed bitrate profile, or constant quality.
+- **Maximum bitrate**: the encoder never goes above this. Calm scenes use less, so clips are usually smaller.
+- **Buffer duration**: how many seconds the replay buffer holds (up to 3600).
+- **Frame rate**: up to 500 FPS.
+- **Monitor**: which screen to record. **Auto** follows the focused screen.
+- **Advanced**: [Dual GPU recording](#dual-gpu-recording). Not needed on most systems.
+- **When a clip is saved**:
+  - **Play a sound**: a short shutter sound. **Choose file...** sets your own sound (ogg, wav, mp3 or flac, cut after 4 seconds); **Reset** goes back to the shutter.
+  - **Show a notification**: shows the clip name with **Open** and **Trim** buttons.
+  - **Clear the buffer after saving**: off means two saves close together share footage; on means each clip only has what happened since the last save.
+
+### Games
+
+- **What to record**: **Desktop** keeps the buffer running all the time. **Games only** starts it when a game opens and stops it on the desktop.
+- **Your games**: add games Lapse does not recognise. **Detect by** is any word from the game's process name, command line or window title. Each game can have its own frame rate and bitrate (0 means use the Recording settings).
+- **Auto clips**: see [Automatic clips](#automatic-clips).
+
+### Audio
+
+- **Desktop output**: the device whose sound is recorded.
+- **Microphone**: the input device, or None.
+- **Noise suppression** (Linux): removes keyboard, fan and background noise from your microphone with RNNoise. Lapse adds a microphone called "Virtual-Microphone"; pick it in Discord or games too, or turn on **Use as default microphone** so every app hears the cleaned-up voice.
+- **Microphone boost**: makes your voice louder in clips, with a soft limiter so it does not clip.
+- **Separate tracks**: desktop sound and microphone become two audio tracks, so you can mute your voice later.
+- **Separate app audio**: chosen apps (for example the game, Discord and Spotify) each get their own track, so you can mute or turn one down in the editor. **Find apps automatically** gives every app that plays sound its own track. Applies to new clips.
+- **Never record**: apps whose sound is left out of every track.
+- **Audio sync**: if sound arrives before or after the picture in your clips, shift it here (in milliseconds). **Measure from the last clip** compares loud sounds with sudden changes on screen and suggests a value; it works best with gunshots or explosions.
+
+### Hotkeys
+
+- The recording shortcuts listed under [Keyboard shortcuts](#keyboard-shortcuts), and the length used by **Save the last seconds**.
+- **Clips folder**: where clips are saved. Default: `~/Videos/Lapse`.
+- **Gamepad**: on/off and which button combination saves.
+- **Shortcut system**: **Auto** uses the Wayland portal when available and X11 otherwise. Force one of them if shortcuts do not work.
+- **Read the keyboard directly**: for desktops that never pass shortcuts on (see [Shortcuts on Sway, Hyprland and other Wayland desktops](#shortcuts-on-sway-hyprland-and-other-wayland-desktops)).
+- **Voice trigger**: see [Voice trigger](#voice-trigger).
+
+### Services
+
+- **Launch on login**: starts Lapse from your desktop's autostart (`~/.config/autostart/lapse.desktop`), inside the session, so it can reach the screen. Window managers that don't run autostart entries (Hyprland, sway) need `exec lapse --daemon` in their config.
+- **Storage limit**: delete the oldest clips when the folder grows past a size. Off by default. Starred clips are never deleted.
+- **Discord**:
+  - **Show on my profile**: while a game is open, your Discord status reads "Counter-Strike 2 with Lapse", with the game's cover and the Lapse logo. Off by default. See [Discord status](#discord-status).
+  - **Webhook link**: used by **Send to Discord**. It is stored only in your configuration file.
+- **Streamable**: your Streamable email and password, for **Upload to Streamable**. **Check** tests them. They are stored in `~/.config/lapse/streamable.json`, readable only by you. If you signed up with Google or Facebook you have no Streamable password; set one with "Forgot password" on streamable.com, or use **Upload in browser**.
+
+### Appearance
+
+- **Language**: English or Turkish.
+- **Colour palette** for the window, or **Your own color**: pick any color and the theme is made from it, always readable.
+- **New interface (beta)**: the card home page and the clip editor made of panels. Drag a panel's tab to move it, put panels side by side or stack them. **Menu position** puts the menu on any edge of the window.
+- **Springy animations** and how much they **Bounce**.
+- **Keep playing after the editor**: a playing clip keeps going **In a corner** of Lapse or **In a window** of its own, or **Off**.
+
+### Updates
+
+- **Check on startup**: look for a new release when the window opens.
+- **Check for updates**: check now.
+
+### Advanced
+
+- **Sharing and privacy**: whether Lapse may fall back to third-party SSH tunnels (localhost.run, serveo.net) when Cloudflare fails.
+- **Diagnostics and logs**: open the daemon, recorder and window logs, and **Report a bug** (see [Reporting problems](#reporting-problems)).
+
+## Clip editor
+
+Click a clip in the library to open it. Your edits (selection, cuts, videos, effects, text and media, crop, cover) are saved under the config folder and come back when you reopen the clip.
 
 The new interface (beta) turns the editor's preview, timeline and export into panels you can drag, split and stack by their tabs. The layout is saved.
 
