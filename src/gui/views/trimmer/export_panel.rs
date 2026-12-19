@@ -1099,7 +1099,8 @@ pub fn after_export(ctx: &egui::Context, action: PostExportAction, source: &Path
                 body.push('\n');
                 body.push_str(note);
             }
-            crate::utils::send_clip_notification("Lapse - Clip Saved", &body, path);
+            // An exported clip is already cut to what was wanted.
+            crate::utils::send_clip_notification("Lapse - Clip Saved", &body, path, false);
         }
         PostExportAction::None => {}
     }

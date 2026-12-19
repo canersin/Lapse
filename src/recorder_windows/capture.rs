@@ -2166,6 +2166,7 @@ pub fn handle_save_replay_task(shared: Arc<SharedCaptureState>, req: SaveRequest
             "Lapse - Replay Saved",
             &body,
             final_path.clone(),
+            false,
         );
     }
 

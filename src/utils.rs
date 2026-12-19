@@ -108,9 +108,14 @@ pub fn request_trim(clip: &std::path::Path) {
     }
 }
 
-/// "Clip saved" notification with Open and Trim buttons (when the desktop supports them).
+/// A saved replay this long or longer offers "Keep last 15 s / 30 s" in its notification.
 #[cfg(target_os = "linux")]
-pub fn send_clip_notification(summary: &str, body: &str, clip: std::path::PathBuf) {
+pub const OFFER_SHORTER_FROM_SECS: f64 = 40.0;
+
+/// "Clip saved" notification with Open and Trim buttons (when the desktop supports them),
+/// and with `offer_shorter` the "Keep last 15 s / 30 s" buttons too.
+#[cfg(target_os = "linux")]
+pub fn send_clip_notification(summary: &str, body: &str, clip: std::path::PathBuf, offer_shorter: bool) {
     if !has_notification_server() {
         return;
     }
@@ -119,14 +124,9 @@ pub fn send_clip_notification(summary: &str, body: &str, clip: std::path::PathBu
         let Some(proxy) = notifications() else { return };
         // Listen before showing it, so a quick click isn't missed.
         let Ok(signals) = proxy.receive_all_signals() else { return };
-        let Some(id) = notify(
-            &proxy,
-            &s,
-            &b,
-            &app_icon(),
-            &["keep15", "Keep last 15 s", "keep30", "Keep last 30 s", "open", "Open", "trim", "Trim"],
-            6000,
-        ) else {
+        let shorter: &[&str] = if offer_shorter { &["keep15", "Keep last 15 s", "keep30", "Keep last 30 s"] } else { &[] };
+        let actions: Vec<&str> = shorter.iter().chain(&["open", "Open", "trim", "Trim"]).copied().collect();
+        let Some(id) = notify(&proxy, &s, &b, &app_icon(), &actions, 6000) else {
             return;
         };
 
@@ -169,14 +169,14 @@ pub fn send_clip_notification(summary: &str, body: &str, clip: std::path::PathBu
 }
 
 #[cfg(windows)]
-pub fn send_clip_notification(summary: &str, body: &str, clip: std::path::PathBuf) {
+pub fn send_clip_notification(summary: &str, body: &str, clip: std::path::PathBuf, _offer_shorter: bool) {
     if !crate::tray::show_notification(summary, body, Some(clip)) {
         eprintln!("[notification] {summary}: {body}");
     }
 }
 
 #[cfg(not(any(target_os = "linux", windows)))]
-pub fn send_clip_notification(summary: &str, body: &str, _clip: std::path::PathBuf) {
+pub fn send_clip_notification(summary: &str, body: &str, _clip: std::path::PathBuf, _offer_shorter: bool) {
     eprintln!("[notification] {summary}: {body}");
 }
 
@@ -464,7 +464,7 @@ mod tests {
 
         assert!(super::has_notification_server());
         let clip = std::path::PathBuf::from("/clips/round.mp4");
-        super::send_clip_notification("Lapse - Replay Saved", "Saved", clip.clone());
+        super::send_clip_notification("Lapse - Replay Saved", "Saved", clip.clone(), true);
 
         let (summary, actions) = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
         assert_eq!(summary, "Lapse - Replay Saved");

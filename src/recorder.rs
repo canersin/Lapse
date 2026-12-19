@@ -633,7 +633,9 @@ fn handle_saved_replay(shared: &Shared, base_save_path: &Path, saved: PathBuf) {
             Some(secs) => format!("Lapse - Last {} s Saved", secs),
             None => "Lapse - Replay Saved".to_string(),
         };
-        crate::utils::send_clip_notification(&summary, &body, final_path.clone());
+        // A short replay has nothing to shorten.
+        let offer_shorter = duration >= crate::utils::OFFER_SHORTER_FROM_SECS;
+        crate::utils::send_clip_notification(&summary, &body, final_path.clone(), offer_shorter);
         #[cfg(feature = "overlay")]
         crate::overlay::show_saved(summary.trim_start_matches("Lapse - "), &shown);
     }
