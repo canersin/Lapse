@@ -592,7 +592,7 @@ The new interface (beta) turns the editor's preview, timeline and export into pa
 
 The timeline is a filmstrip with the clip's loudness over the lower part. Drag the handles to select a part, or drag a cut edge to change it. **Find highlights** marks the loudest moments. In Counter-Strike 2 and Dota 2 with auto clips on, every kill gets a mark; **Keep only the kills** cuts out everything except 4 s before and 2 s after each one. **Keep only around my marks** does the same with your own marks.
 
-The Effects panel lists cuts and videos in clip order, then speed, then fades. To cut out a boring part, go to where it starts, press **Start cut here**, then go to where it ends. **Put a video in its place** plays a video for exactly the cut's length, with Sound: Clip or Video. **Slow motion for a moment** can **Ease in and out**. **Freeze and rewind** stops the picture at the playhead for a moment or plays the last seconds backwards. **Soft transitions** puts a short fade through black where parts meet. The wheel zooms the timeline around the pointer, Shift+wheel slides it.
+The Effects panel lists cuts and videos in clip order, then speed, then fades. To cut out a boring part, go to where it starts, press **Start cut here**, then go to where it ends. **Put a video in its place** plays a video for exactly the cut's length, with Sound: Clip or Video. **Speed of the whole clip** changes all of it; **Slow motion for a moment** slows only the part between where you press it and where you end it, and can **Ease in and out**. **Freeze and rewind** stops the picture at the playhead for a moment or plays the last seconds backwards. **Soft transitions** puts a short fade through black where parts meet. The wheel zooms the timeline around the pointer, Shift+wheel slides it.
 
 **Start and end** fades the picture and sound to and from black. **Motion blur** blends frames. **More** holds brightness, contrast and saturation. **Preview the result** renders a quick copy and plays it.
 
@@ -615,7 +615,7 @@ The Sound panel has a row per track (desktop, microphone, each app on its own tr
 | Fast | Lossless stream copy. Instant, but the cut can land up to about 2 seconds off (on the nearest keyframe). |
 | Precise | Re-encoded, cut on the exact frame. |
 | Discord | Re-encoded to fit Discord's 10 MB limit. |
-| TikTok & Shorts | 9:16 format for Shorts, Reels and TikTok. Crop to fit, or a **Blurred background** that keeps the whole picture in the middle over a blurred copy. |
+| TikTok & Shorts | 9:16 format for Shorts, Reels and TikTok. Crop to fit, or a **Blurred background** that keeps the whole picture in the middle over a blurred copy. A clip edited in this format opens in it again; picking another format takes the 9:16 frame away. |
 | GIF | Animated GIF, no audio. |
 | MP3 | Audio only. |
 

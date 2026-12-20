@@ -872,6 +872,12 @@ pub(super) fn restore_edits(state: &mut PlayerState) {
     state.export.overlays = edits.overlays;
     state.export.crop = edits.crop;
     state.export.crop_aspect = edits.crop_aspect;
+    // A 9:16 frame or blurred fill belongs to TikTok & Shorts: open in that format, so
+    // picking another one takes them away again.
+    if (edits.crop.is_some() && edits.crop_aspect == crate::export::CropAspect::Vertical9x16) || state.export.effects.vertical_fill {
+        state.export.preset = crate::export::ExportPreset::Vertical;
+        state.export.last_preset = crate::export::ExportPreset::Vertical;
+    }
     state.cover = edits.cover;
     state.saved_text = serde_json::to_string_pretty(&saved::to_json(&current_edits(state))).unwrap_or_default();
 }

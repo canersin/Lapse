@@ -548,7 +548,7 @@ Yeni arayüz (beta), düzenleyicinin önizlemesini, zaman çizelgesini ve dışa
 
 Zaman çizelgesi bir film şerididir; alt kısmında klibin ses seviyesi görünür. Tutamaçları sürükleyerek bir bölüm seç, bir kesim kenarını sürükleyerek değiştir. **Öne çıkan anları bul** en sesli anları işaretler. Otomatik klip açıkken Counter-Strike 2 ve Dota 2'de her kill için bir işaret çıkar; **Sadece öldürmeleri bırak** her kill'den 4 saniye önce ve 2 saniye sonrası dışında her şeyi keser. **Sadece işaretlerimin çevresini bırak** aynısını kendi işaretlerin için yapar.
 
-Efektler paneli, kesimleri ve videoları klip sırasına göre, sonra hızı, sonra geçişleri listeler. Sıkıcı bir bölümü kesmek için başlangıcına git, **Kesimi burada başlat**'a bas, sonra bitişine git. **Yerine video koy**, tam kesimin uzunluğu kadar bir video oynatır; sesi klip veya video olabilir. **Bir anı ağır çekim yap** için **Yumuşak giriş ve çıkış** kullanılabilir. **Dondur ve geri sar**, oynatma imlecinde görüntüyü bir an durdurur ya da son saniyeleri geri oynatır. **Yumuşak geçiş**, bölümlerin birleştiği yere siyaha kısa bir geçiş koyar. Fare tekerleği zaman çizelgesini imlecin etrafında yakınlaştırır, Shift + tekerlek kaydırır.
+Efektler paneli, kesimleri ve videoları klip sırasına göre, sonra hızı, sonra geçişleri listeler. Sıkıcı bir bölümü kesmek için başlangıcına git, **Kesimi burada başlat**'a bas, sonra bitişine git. **Yerine video koy**, tam kesimin uzunluğu kadar bir video oynatır; sesi klip veya video olabilir. **Tüm klibin hızı** klibin tamamını değiştirir; **Bir anı ağır çekim yap** ise yalnızca bastığın yerle bitirdiğin yer arasını yavaşlatır ve **Yumuşak giriş ve çıkış** kullanabilir. **Dondur ve geri sar**, oynatma imlecinde görüntüyü bir an durdurur ya da son saniyeleri geri oynatır. **Yumuşak geçiş**, bölümlerin birleştiği yere siyaha kısa bir geçiş koyar. Fare tekerleği zaman çizelgesini imlecin etrafında yakınlaştırır, Shift + tekerlek kaydırır.
 
 **Başlangıç ve bitiş**, görüntüyü ve sesi siyahtan açar ve siyaha karartır. **Hareket bulanıklığı** kareleri birbirine karıştırır. **Daha fazla** altında parlaklık, kontrast ve doygunluk ayarları var. **Sonucu önizle**, hızlı bir kopya oluşturup oynatır.
 
@@ -571,7 +571,7 @@ Ses panelinde her kanalda bir satır var (masaüstü, mikrofon, her uygulama ken
 | Hızlı | Kayıpsız akış kopyalama. Anında biter ama kesim en fazla yaklaşık 2 saniye şaşırabilir (en yakın kare anahtarına göre). |
 | Hassas | Yeniden kodlanır, kesim tam kareye oturur. |
 | Discord | Discord'un 10 MB sınırına sığması için yeniden kodlanır. |
-| TikTok & Shorts | Shorts, Reels ve TikTok için 9:16 formatı. Sığması için kırpılır ya da ortada bulanık bir kopya üzerinde tüm görüntüyü tutan **Bulanık arka plan** kullanılır. |
+| TikTok & Shorts | Shorts, Reels ve TikTok için 9:16 formatı. Sığması için kırpılır ya da ortada bulanık bir kopya üzerinde tüm görüntüyü tutan **Bulanık arka plan** kullanılır. Bu formatta düzenlenen klip yine bu formatta açılır; başka bir format seçince 9:16 çerçeve kalkar. |
 | GIF | Hareketli GIF, ses yok. |
 | MP3 | Sadece ses. |
 

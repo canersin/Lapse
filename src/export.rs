@@ -2029,7 +2029,8 @@ fn start_with_effects(req: ExportRequest) -> ExportJob {
             end: out_len,
             overlays,
             crop: req.crop,
-            effects: crate::effects::Effects::default(),
+            // The blurred 9:16 fill is made in this second pass.
+            effects: crate::effects::Effects { vertical_fill: req.effects.vertical_fill, ..Default::default() },
             preset: req.preset,
             audio: req.audio.clone(),
             output: req.output.clone(),
@@ -2779,6 +2780,11 @@ mod tests {
         let d = run(base("fx-tall.mp4", crate::effects::Effects { vertical_fill: true, ..Default::default() }, ExportPreset::Vertical));
         assert!((d - 12.0).abs() < 0.3, "tall {}", d);
         assert_eq!(probe_video_dimensions(&tall), (1080, 1920));
+        // The blurred fill stays when slow motion needs the effects pass first.
+        let slow_tall = crate::effects::Effects { vertical_fill: true, slow: vec![crate::effects::SlowPart { from: 4.0, to: 6.0, factor: 0.5 }], ..Default::default() };
+        let d = run(base("fx-tall-slow.mp4", slow_tall, ExportPreset::Vertical));
+        assert!((d - 14.0).abs() < 0.3, "tall slow {}", d);
+        assert_eq!(probe_video_dimensions(&dir.join("fx-tall-slow.mp4")), (1080, 1920));
         let mut clean = base("fx-clean.mp4", Default::default(), ExportPreset::Precise);
         clean.audio.denoise = true;
         assert!((run(clean) - 12.0).abs() < 0.3);

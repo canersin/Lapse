@@ -476,7 +476,7 @@ fn video_row(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState, vi:
 
 /// Whole-clip speed, and slow motion for a moment only.
 fn speed_group(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) {
-    group_title(ui, theme, t("Speed"));
+    group_title(ui, theme, t("Speed of the whole clip"));
     let mut speed = state.export.effects.speed;
     segmented(ui, theme, "fx_speed", &mut speed, &[(0.5, "0.5×"), (1.0, "1×"), (1.5, "1.5×"), (2.0, "2×"), (3.0, "3×"), (4.0, "4×")], 48.0);
     state.export.effects.speed = speed;
@@ -601,11 +601,16 @@ fn fades_group(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) {
 fn card_rows(ui: &mut egui::Ui, theme: &MonetTheme, fx: &mut crate::effects::Effects) {
     ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
-        crate::gui::components::motion::m3_switch(ui, theme, &mut fx.intro);
-        ui.label(egui::RichText::new(t("My card at the start")).size(12.5).color(theme.on_surface));
+        // Each switch stays next to its words when the row wraps.
+        ui.horizontal(|ui| {
+            crate::gui::components::motion::m3_switch(ui, theme, &mut fx.intro);
+            ui.label(egui::RichText::new(t("My card at the start")).size(12.5).color(theme.on_surface));
+        });
         ui.add_space(8.0);
-        crate::gui::components::motion::m3_switch(ui, theme, &mut fx.outro);
-        ui.label(egui::RichText::new(t("at the end")).size(12.5).color(theme.on_surface));
+        ui.horizontal(|ui| {
+            crate::gui::components::motion::m3_switch(ui, theme, &mut fx.outro);
+            ui.label(egui::RichText::new(t("at the end")).size(12.5).color(theme.on_surface));
+        });
     });
     if !(fx.intro || fx.outro) {
         return;
