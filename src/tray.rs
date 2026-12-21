@@ -191,7 +191,7 @@ mod win32 {
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::Shell::{
-        Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_USER, NIM_ADD, NIM_DELETE,
+        Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_NOSOUND, NIIF_USER, NIM_ADD, NIM_DELETE,
         NIM_MODIFY, NIN_BALLOONUSERCLICK, NOTIFYICONDATAW,
     };
     use std::sync::atomic::{AtomicIsize, Ordering};
@@ -231,12 +231,15 @@ mod win32 {
         if hwnd == 0 {
             return false;
         }
+        // Lapse plays its own sound on saves and screenshots; Windows' notification
+        // sound on top of it was one sound too many.
+        let quiet = crate::config::Config::load().is_ok_and(|c| c.save_sound);
         let mut nid = NOTIFYICONDATAW {
             cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
             hWnd: HWND(hwnd as *mut _),
             uID: TRAY_ICON_ID,
             uFlags: NIF_INFO,
-            dwInfoFlags: NIIF_USER,
+            dwInfoFlags: if quiet { NIIF_USER | NIIF_NOSOUND } else { NIIF_USER },
             hBalloonIcon: HICON(TRAY_ICON.load(Ordering::Acquire) as *mut _),
             ..Default::default()
         };

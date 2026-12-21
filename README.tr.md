@@ -396,7 +396,7 @@ Masaüstünün kendi yapılandırma dosyasında tuşları Lapse komutlarına da 
 | `Home` / `End` | Başa / sona atla |
 | `I` / `O` (or `[` / `]`) | Seçimin başlangıcını / bitişini ayarla |
 | `Ctrl+Z` / `Ctrl+Y` | Geri / ileri al (`Ctrl+Shift+Z` de ileri alır) |
-| `Delete` | Seçili metni, çıkartmayı veya katmanı kaldır |
+| `Delete` | Seçili metni, çıkartmayı veya katmanı kaldır (ya da köşesindeki kırmızı çöp kutusu düğmesi veya sağ tık > Sil) |
 | `Ctrl+V` | Kopyalanan bir resim, video veya ses dosyası ekle |
 | `F` or double-click | Tam ekran (`Esc` çıkarır) |
 
@@ -475,7 +475,7 @@ Ayarların iki görünümü var. **Basit** çoğu kişinin ihtiyacı olanları g
 - **Monitör**: hangi ekranın kaydedileceği. **Otomatik** odaklanmış ekranı takip eder.
 - **Gelişmiş**: [Çift GPU ile Kayıt](#çift-gpu-ile-kayıt). Çoğu sistemde gerekmez.
 - **Bir klip kaydedildiğinde**:
-  - **Ses çal**: kısa bir deklanşör sesi. **Dosya seç...** kendi sesini seçer (ogg, wav, mp3 veya flac, 4 saniyeden sonrası kesilir); **Sıfırla** deklanşöre döner.
+  - **Ses çal**: kısa bir deklanşör sesi. **Dosya seç...** kendi sesini seçer (ogg, wav, mp3 veya flac, 4 saniyeden sonrası kesilir); **Sıfırla** deklanşöre döner. Windows'ta bu açıkken bildirim kendi sesini çalmaz, böylece iki değil tek ses duyarsın.
   - **Bildirim göster**: klip adını **Aç** ve **Kırp** düğmeleriyle gösterir.
   - **Kaydettikten sonra arabelleği temizle**: kapalıysa arka arkaya yapılan iki kayıt aynı görüntüyü paylaşır; açıkken her klip sadece son kayıttan sonra olanları içerir.
 

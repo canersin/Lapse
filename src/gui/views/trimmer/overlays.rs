@@ -685,9 +685,29 @@ pub fn render_preview_overlays(
 
     // If not dragging: handle interaction via egui ui.interact
     let mut handle_interacted = false;
+    // Set by the trash button or the right-click menu; applied once drawing is done.
+    let mut deleted: Option<usize> = None;
+    let menu_id = egui::Id::new("overlay_menu");
     if active_drag.is_none() {
-        // 1. Check resize handle of the selected overlay first (if not editing this overlay)
+        // 0. The trash button on the selected overlay's top-right corner.
         if let Some(sel_idx) = state.export.selected {
+            if editing_idx != Some(sel_idx) {
+                if let Some((_, sel_bbox)) = visible_bboxes.iter().find(|(i, _)| *i == sel_idx) {
+                    let r = trash_rect(*sel_bbox);
+                    let resp = ui.interact(r, ui.id().with("overlay_trash").with(sel_idx), Sense::click());
+                    if ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| r.contains(p)) {
+                        interacted = true;
+                        handle_interacted = true;
+                        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+                    }
+                    if resp.on_hover_text(format!("{} (Del)", t("Delete"))).clicked() {
+                        deleted = Some(sel_idx);
+                    }
+                }
+            }
+        }
+        // 1. Check resize handle of the selected overlay first (if not editing this overlay)
+        if let Some(sel_idx) = state.export.selected.filter(|_| !handle_interacted) {
             if editing_idx != Some(sel_idx) {
                 if let Some((_, sel_bbox)) = visible_bboxes.iter().find(|(i, _)| *i == sel_idx) {
                     let handle_center = sel_bbox.expand(3.0).right_bottom();
@@ -772,6 +792,15 @@ pub fn render_preview_overlays(
                     state.export.selected = Some(i);
                     if let Some(target) = active_drag {
                         ui.ctx().data_mut(|d| d.insert_temp(drag_id, target));
+                    }
+                    interacted = true;
+                    break;
+                }
+                if body_resp.secondary_clicked() {
+                    // Right-click: a small menu with Delete.
+                    state.export.selected = Some(i);
+                    if let Some(at) = pointer {
+                        ui.ctx().data_mut(|d| d.insert_temp(menu_id, (i, at)));
                     }
                     interacted = true;
                     break;
@@ -950,7 +979,45 @@ pub fn render_preview_overlays(
             let hr = Rect::from_center_size(sel_rect.right_bottom(), Vec2::splat(8.0));
             painter.rect_filled(hr, Rounding::same(2.0), Color32::WHITE);
             painter.rect_stroke(hr, Rounding::same(2.0), Stroke::new(1.2_f32, theme.primary));
+            let tr = trash_rect(bbox);
+            painter.circle_filled(tr.center(), tr.width() / 2.0, theme.error);
+            crate::gui::components::icon::draw_vector_icon(painter, tr.center(), 13.0, crate::gui::components::icon::IconKind::Trash, theme.on_error);
         }
+    }
+
+    if let Some((i, at)) = ui.ctx().data(|d| d.get_temp::<(usize, Pos2)>(menu_id)) {
+        let mut close = i >= state.export.overlays.len() || ui.input(|inp| inp.key_pressed(egui::Key::Escape));
+        let shown = egui::Area::new(menu_id.with("area"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(at)
+            .show(ui.ctx(), |ui| {
+                egui::Frame::none()
+                    .fill(theme.surface_container_high)
+                    .stroke(Stroke::new(1.0_f32, theme.outline_variant))
+                    .rounding(Rounding::same(10.0))
+                    .inner_margin(Margin::same(6.0))
+                    .show(ui, |ui| {
+                        if m3_small_button_colored(ui, theme, t("Delete"), theme.error).clicked() {
+                            deleted = Some(i);
+                        }
+                    });
+            });
+        // A press anywhere else closes it.
+        if ui.input(|inp| inp.pointer.any_pressed()) && !shown.response.contains_pointer() {
+            close = true;
+        }
+        if close || deleted.is_some() {
+            ui.ctx().data_mut(|d| d.remove::<(usize, Pos2)>(menu_id));
+        }
+        interacted = true;
+    }
+
+    if let Some(d) = deleted.filter(|d| *d < state.export.overlays.len()) {
+        state.export.overlays.remove(d);
+        state.export.selected = None;
+        // Video players are kept per position in the list, which just shifted.
+        state.video_overlay_decoders.clear();
+        interacted = true;
     }
 
     if is_editing_text_overlay(ui.ctx()) {
@@ -958,6 +1025,11 @@ pub fn render_preview_overlays(
     }
 
     interacted
+}
+
+/// The round trash button on the top-right corner of the selected overlay.
+fn trash_rect(bbox: Rect) -> Rect {
+    Rect::from_center_size(bbox.expand(3.0).right_top(), Vec2::splat(22.0))
 }
 
 /// Renders the overlay controls and list in the export panel.

@@ -433,7 +433,7 @@ You can also bind keys in the desktop's own config to Lapse commands; see
 | `Home` / `End` | Jump to the start / end |
 | `I` / `O` (or `[` / `]`) | Set the start / end of the selection |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo (`Ctrl+Shift+Z` redoes too) |
-| `Delete` | Remove the selected text, sticker or overlay |
+| `Delete` | Remove the selected text, sticker or overlay (or the red trash button on its corner, or right-click > Delete) |
 | `Ctrl+V` | Add a copied image, video or sound file |
 | `F` or double-click | Fullscreen (`Esc` leaves it) |
 
@@ -519,7 +519,7 @@ and applied by themselves a moment after you stop.
 - **Monitor**: which screen to record. **Auto** follows the focused screen.
 - **Advanced**: [Dual GPU recording](#dual-gpu-recording). Not needed on most systems.
 - **When a clip is saved**:
-  - **Play a sound**: a short shutter sound. **Choose file...** sets your own sound (ogg, wav, mp3 or flac, cut after 4 seconds); **Reset** goes back to the shutter.
+  - **Play a sound**: a short shutter sound. **Choose file...** sets your own sound (ogg, wav, mp3 or flac, cut after 4 seconds); **Reset** goes back to the shutter. On Windows the notification then makes no sound of its own, so you hear one sound, not two.
   - **Show a notification**: shows the clip name with **Open** and **Trim** buttons.
   - **Clear the buffer after saving**: off means two saves close together share footage; on means each clip only has what happened since the last save.
 
