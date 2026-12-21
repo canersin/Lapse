@@ -548,6 +548,7 @@ pub(super) fn transport(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut Playe
     ui.horizontal(|ui| {
         // Everything on this row is centered on the big play button.
         ui.set_min_height(48.0);
+        let row_center = ui.max_rect().center().x;
         ui.label(
             RichText::new(format!("{}  /  {}", format_time(state.current_time), format_time(state.duration)))
                 .monospace()
@@ -555,9 +556,10 @@ pub(super) fn transport(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut Playe
                 .color(theme.on_surface),
         );
 
-        // Center the main controls.
-        let controls_w = 5.0 * 36.0 + 48.0 + 6.0 * 6.0;
-        let pad = ((ui.available_width() - controls_w) / 2.0 - 150.0).max(8.0);
+        // The main controls sit in the middle of the row (under the video), wherever the
+        // time on the left ends: four 36 px buttons and the 48 px one, 6 px apart.
+        let controls_w = 4.0 * 36.0 + 48.0 + 4.0 * 6.0;
+        let pad = (row_center - controls_w / 2.0 - ui.cursor().left()).max(8.0);
         ui.add_space(pad);
         ui.spacing_mut().item_spacing.x = 6.0;
 

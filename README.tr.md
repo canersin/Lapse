@@ -786,5 +786,6 @@ olmalı.
 ## Lisans
 
 Lapse, [GNU General Public License v3.0](LICENSE) altında ücretsiz bir yazılımdır.
+Simgeleri Google'ın [Material Symbols](https://fonts.google.com/icons) setidir, [Apache License 2.0](assets/MATERIAL-SYMBOLS-LICENSE.txt) altındadır.
 
 Kaynak kodu, sürümler ve hata bildirimleri: <https://github.com/canersin/Lapse>

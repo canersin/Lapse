@@ -851,5 +851,6 @@ issue.
 ## License
 
 Lapse is free software under the [GNU General Public License v3.0](LICENSE).
+Its icons are Google's [Material Symbols](https://fonts.google.com/icons), under the [Apache License 2.0](assets/MATERIAL-SYMBOLS-LICENSE.txt).
 
 Source code, releases and bug reports: <https://github.com/canersin/Lapse>
