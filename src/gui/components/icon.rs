@@ -44,14 +44,116 @@ pub enum IconKind {
     Pencil,
     Crosshair,
     Sidebar,
+    /// The crop tool (the drawn set shows scissors).
+    Crop,
+    /// Effects (the drawn set shows scissors).
+    Effects,
+}
+
+/// Trial of Material Symbols in place of the drawn icons, only with `LAPSE_NEW_ICONS=1`
+/// until it is approved. The fonts hold just the icons below (Apache 2.0, Google).
+pub fn material_icons() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LAPSE_NEW_ICONS").is_some_and(|v| v == "1"))
+}
+
+const MATERIAL: &str = "material-symbols";
+const MATERIAL_FILLED: &str = "material-symbols-filled";
+
+/// Adds the icon fonts to egui, when the trial is on.
+pub fn install_material_fonts(ctx: &egui::Context) {
+    if !material_icons() {
+        return;
+    }
+    let mut fonts = egui::FontDefinitions::default();
+    for (name, data) in [
+        (MATERIAL, &include_bytes!("../../../assets/material-symbols.ttf")[..]),
+        (MATERIAL_FILLED, &include_bytes!("../../../assets/material-symbols-filled.ttf")[..]),
+    ] {
+        fonts.font_data.insert(name.into(), egui::FontData::from_static(data));
+        // The normal font behind it: egui needs a "?" in every family.
+        let mut family = vec![name.to_string()];
+        family.extend(fonts.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default());
+        fonts.families.insert(egui::FontFamily::Name(name.into()), family);
+    }
+    ctx.set_fonts(fonts);
+}
+
+/// The Material Symbols glyph for an icon, and whether it is the filled style.
+fn material_glyph(kind: IconKind) -> (char, bool) {
+    let (code, filled) = match kind {
+        IconKind::Home => (0xe9b2, false),
+        IconKind::Library => (0xe04a, false),
+        IconKind::Scissors => (0xe14e, false),
+        IconKind::Gear => (0xe8b8, false),
+        IconKind::Info => (0xe88e, false),
+        IconKind::Video => (0xe04b, false),
+        IconKind::Audio => (0xe050, false),
+        IconKind::Mic => (0xe31d, false),
+        IconKind::Keyboard => (0xe312, false),
+        IconKind::Palette => (0xe40a, false),
+        IconKind::Update => (0xe8d7, false),
+        IconKind::Timer => (0xe425, false),
+        IconKind::RecordDot => (0xe837, false),
+        IconKind::Save => (0xe161, false),
+        IconKind::Play => (0xe037, true),
+        IconKind::Pause => (0xe034, true),
+        IconKind::Share => (0xe80d, false),
+        IconKind::Folder => (0xe2c7, false),
+        IconKind::Trash => (0xe92e, false),
+        IconKind::Gamepad => (0xea28, false),
+        IconKind::Bolt => (0xea0b, false),
+        IconKind::Check => (0xe668, false),
+        IconKind::Close => (0xe5cd, false),
+        IconKind::Copy => (0xe14d, false),
+        IconKind::Globe => (0xea07, false),
+        IconKind::ArrowLeft => (0xe5c4, false),
+        IconKind::Chip => (0xe322, false),
+        IconKind::Warning => (0xf083, false),
+        IconKind::StepBack => (0xe045, false),
+        IconKind::StepForward => (0xe044, false),
+        IconKind::Rewind => (0xe020, false),
+        IconKind::FastForward => (0xe01f, false),
+        IconKind::Loop => (0xe040, false),
+        IconKind::Muted => (0xe04f, false),
+        IconKind::Star => (0xf09a, false),
+        IconKind::StarFilled => (0xf09a, true),
+        IconKind::Fullscreen => (0xe5d0, false),
+        IconKind::ExitFullscreen => (0xe5d1, false),
+        IconKind::Pencil => (0xf097, false),
+        IconKind::Crosshair => (0xe55c, false),
+        IconKind::Sidebar => (0xf716, false),
+        IconKind::Crop => (0xe3be, false),
+        IconKind::Effects => (0xe663, false),
+    };
+    (char::from_u32(code).unwrap_or(' '), filled)
 }
 
 pub fn draw_vector_icon(painter: &Painter, center: Pos2, size: f32, kind: IconKind, color: Color32) {
+    draw_icon(painter, center, size, kind, color, material_icons());
+}
+
+/// Draws `kind` from the Material set or the drawn set.
+pub fn draw_icon(painter: &Painter, center: Pos2, size: f32, kind: IconKind, color: Color32, material: bool) {
+    if material {
+        let (glyph, filled) = material_glyph(kind);
+        let family = egui::FontFamily::Name(if filled { MATERIAL_FILLED } else { MATERIAL }.into());
+        // The glyphs fill about 20/24 of their box; the drawn icons about 0.9 of `size`.
+        painter.text(center, egui::Align2::CENTER_CENTER, glyph, egui::FontId::new(size * 1.18, family), color);
+        return;
+    }
+    // The drawn set has no crop or effects icon of its own.
+    let kind = match kind {
+        IconKind::Crop | IconKind::Effects => IconKind::Scissors,
+        other => other,
+    };
     let r = size * 0.45;
     let sw = (size * 0.11).clamp(1.3, 2.2);
     let stroke = Stroke::new(sw, color);
 
     match kind {
+        // Mapped to scissors above.
+        IconKind::Crop | IconKind::Effects => {}
         IconKind::Home => {
             let pts = vec![
                 Pos2::new(center.x, center.y - r),

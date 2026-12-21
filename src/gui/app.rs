@@ -141,6 +141,7 @@ impl LapseApp {
         }
 
         egui_extras::install_image_loaders(&cc.egui_ctx);
+        crate::gui::components::icon::install_material_fonts(&cc.egui_ctx);
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         if config.check_updates {
             crate::update::check_for_updates();

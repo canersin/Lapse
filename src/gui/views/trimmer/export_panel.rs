@@ -1658,7 +1658,7 @@ fn render_collapsible_sections(ui: &mut egui::Ui, theme: &MonetTheme, state: &mu
         let is_video = !matches!(state.export.preset, ExportPreset::Audio(_));
         let crop_active = is_video && state.export.crop.is_some();
         let crop_badge = if crop_active { t(state.export.crop_aspect.label()) } else { t("Off") };
-        collapsible_section(ui, theme, crop_id, IconKind::Scissors, &t("Crop"), Some(crop_badge), crop_active, |ui| {
+        collapsible_section(ui, theme, crop_id, IconKind::Crop, &t("Crop"), Some(crop_badge), crop_active, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 let mut crop_on = is_video && state.export.crop.is_some();
@@ -1757,7 +1757,7 @@ fn render_collapsible_sections(ui: &mut egui::Ui, theme: &MonetTheme, state: &mu
             None
         };
         let fx_badge = (!state.export.effects.is_plain()).then(|| t("On"));
-        collapsible_section(ui, theme, egui::Id::new("export_fx_section"), IconKind::Scissors, &t("Effects"), fx_badge, false, |ui| {
+        collapsible_section(ui, theme, egui::Id::new("export_fx_section"), IconKind::Effects, &t("Effects"), fx_badge, false, |ui| {
             effects_body(ui, theme, state)
         });
         // The sound panel of the new interface shows the same controls; don't repeat them.
