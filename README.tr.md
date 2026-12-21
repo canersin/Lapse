@@ -44,7 +44,7 @@ yakalar ve kendisi ekran kartında kodlar; ayrıntılar için
 - H.264, HEVC veya AV1 ile **donanım kodlama** (AMD ve Intel'de VAAPI, NVIDIA'da NVENC), isteğe bağlı HDR.
 - Wayland'daki oyunlarda (GlobalShortcuts portalı ile) ve X11'de çalışan **genel kısayollar**; portalı olmayan masaüstlerinde (Sway, Hyprland) klavyeyi doğrudan okuyarak. Fare yan tuşları da kısayol olabilir.
 - **Oyun kumandası kısayolu**: kumandada bir tuş kombinasyonunu basılı tutarak replay kaydet.
-- **Oyun algılama**: Steam oyunları app id'leri ile tanınır, her oyunun kendi klip klasörü ve kapağı olur. Lapse'in bilmediği oyunları elle ekleyebilirsin.
+- **Oyun algılama**: Steam oyunları app id'leri ile tanınır, her oyunun kendi klip klasörü ve kapağı olur. Lapse'in bilmediği oyunları elle ekleyebilirsin. Kütüphane her oyunu simgesiyle gösterir; simge Discord'un herkese açık oyun listesinden, orada olmayan oyunlar için Lutris'ten alınır. Sadece oyunun adı aranır; simgeler `~/.cache/lapse/game-icons` içinde saklanır.
 - **Sadece oyunlar modu**: arabellek yalnızca bir oyun açıkken çalışır.
 - Counter-Strike 2, Dota 2 ve League of Legends için oyunların resmi arayüzleri üzerinden **otomatik klip**.
 - Masaüstü sesi ve mikrofon için **ayrı ses kanalları**, isteğe bağlı olarak uygulama başına bir kanal (oyun, Discord, müzik); böylece sonra her birini kısabilir ya da kapatabilirsin.

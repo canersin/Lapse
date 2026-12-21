@@ -272,9 +272,15 @@ pub fn render_nav_rail(
                             _ => theme.primary,
                         };
 
-                        ui.painter().circle_filled(egui::pos2(rect.min.x + 14.0, rect.center().y), 3.5, dot_color);
-                        let display_name = elide(ui, game, FontId::proportional(12.0), row_width - 26.0 - 40.0);
-                        ui.painter().text(egui::pos2(rect.min.x + 26.0, rect.center().y), Align2::LEFT_CENTER, &display_name, FontId::proportional(12.0), fg);
+                        let icon_rect = egui::Rect::from_center_size(egui::pos2(rect.min.x + 14.0, rect.center().y), Vec2::splat(18.0));
+                        let text_x = if crate::gui::components::card::paint_game_icon(ui, icon_rect, game) {
+                            30.0
+                        } else {
+                            ui.painter().circle_filled(icon_rect.center(), 3.5, dot_color);
+                            26.0
+                        };
+                        let display_name = elide(ui, game, FontId::proportional(12.0), row_width - text_x - 40.0);
+                        ui.painter().text(egui::pos2(rect.min.x + text_x, rect.center().y), Align2::LEFT_CENTER, &display_name, FontId::proportional(12.0), fg);
                         let resp = if display_name != *game { resp.on_hover_text(game) } else { resp };
                         ui.painter().text(egui::pos2(rect.max.x - 12.0, rect.center().y), Align2::RIGHT_CENTER, count.to_string(), FontId::proportional(10.5), theme.outline);
 

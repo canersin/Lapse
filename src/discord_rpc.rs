@@ -296,6 +296,21 @@ fn game_in_table(table: &str, game: &str) -> Option<DiscordGame> {
     })
 }
 
+/// A square icon for `game` from Discord's list (128 px), for the library.
+pub(crate) fn discord_icon(game: &str) -> Option<String> {
+    discord_game(game)?.icon.map(|u| u.replace("size=512", "size=128"))
+}
+
+/// A square icon for `game` from Lutris's database, for games Discord has none for.
+pub(crate) fn lutris_icon(game: &str) -> Option<String> {
+    let slug = lutris_slug(game);
+    if slug.is_empty() {
+        return None;
+    }
+    let body = crate::http::get_json(&format!("https://lutris.net/api/games/{slug}"), &[], 6).ok()?;
+    body["icon_url"].as_str().filter(|u| u.starts_with("https://")).map(str::to_string)
+}
+
 fn discord_game(game: &str) -> Option<DiscordGame> {
     game_in_table(&discord_games()?, game)
 }

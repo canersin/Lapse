@@ -155,7 +155,8 @@ pub fn m3_game_capsule(
     ui.painter().rect_stroke(rect, M3Shapes::FULL, stroke);
 
     let icon_center = egui::pos2(rect.min.x + 24.0, rect.center().y);
-    if let Some(cover) = crate::hardware::steam::cover_for_name(game_name) {
+    if paint_game_icon(ui, egui::Rect::from_center_size(icon_center, Vec2::splat(30.0)), game_name) {
+    } else if let Some(cover) = crate::hardware::steam::cover_for_name(game_name) {
         // Steam header art, cropped to a rounded square.
         let cover_rect = egui::Rect::from_center_size(icon_center, Vec2::splat(32.0));
         egui::Image::new(format!("file://{}", cover.display()))
@@ -187,4 +188,19 @@ pub fn m3_game_capsule(
     );
 
     resp
+}
+
+/// Draws the game's icon in `rect` (rounded), once it has been downloaded. False when
+/// there is none (yet), so the caller draws its own placeholder.
+pub fn paint_game_icon(ui: &egui::Ui, rect: egui::Rect, game: &str) -> bool {
+    let Some(icon) = crate::game_icons::icon_for(game) else {
+        if crate::game_icons::fetching() {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+        }
+        return false;
+    };
+    egui::Image::new(format!("file://{}", icon.display()))
+        .rounding(egui::Rounding::same(rect.width() * 0.25))
+        .paint_at(ui, rect);
+    true
 }

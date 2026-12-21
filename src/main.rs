@@ -18,6 +18,7 @@ mod daemon;
 mod denoise;
 mod discord;
 mod discord_rpc;
+mod game_icons;
 mod easter;
 mod clipfile;
 mod effects;

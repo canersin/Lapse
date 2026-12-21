@@ -44,7 +44,7 @@ Windows Graphics Capture and encodes on the graphics card itself; see
 - **Hardware encoding** with H.264, HEVC or AV1 (VAAPI on AMD and Intel, NVENC on NVIDIA), with optional HDR.
 - **Global shortcuts** that work in games on Wayland (through the GlobalShortcuts portal) and on X11, and on desktops without the portal (Sway, Hyprland) by reading the keyboard directly. Mouse side buttons can be shortcuts too.
 - **Gamepad shortcut**: save a replay by holding a button combination on your controller.
-- **Game detection**: Steam games are recognised by their app id, and each game gets its own clip folder and cover art. Games Lapse does not know can be added by hand.
+- **Game detection**: Steam games are recognised by their app id, and each game gets its own clip folder and cover art. Games Lapse does not know can be added by hand. The library shows each game with its icon, taken from Discord's public list of games or, for games not on it, from Lutris; only the game's name is looked up, and icons are kept in `~/.cache/lapse/game-icons`.
 - **Games-only mode**: the buffer runs only while a game is open.
 - **Automatic clips** for Counter-Strike 2, Dota 2 and League of Legends, through the games' official interfaces.
 - **Separate audio tracks** for desktop audio and microphone, and optionally one track per app (game, Discord, music), so you can mute or turn down each one later.

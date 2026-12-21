@@ -160,6 +160,13 @@ pub fn post_multipart(
     Ok(req.send(body)?.into_string()?)
 }
 
+/// The body of `url`, cut off after `max` bytes.
+pub fn get_bytes(url: &str, max: u64, timeout_secs: u64) -> Result<Vec<u8>, Error> {
+    let mut data = Vec::new();
+    agent(timeout_secs).get(url).call()?.into_reader().take(max).read_to_end(&mut data)?;
+    Ok(data)
+}
+
 /// Downloads `url` into `dest` and returns the file's SHA-256 as lowercase hex.
 pub fn download(url: &str, dest: &Path, timeout_secs: u64) -> Result<String, Error> {
     let mut reader = agent(timeout_secs).get(url).call()?.into_reader();
