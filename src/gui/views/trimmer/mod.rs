@@ -266,7 +266,10 @@ fn pill(ui: &mut egui::Ui, theme: &MonetTheme, text: &str) {
 fn header(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState, save_path: &std::path::Path) -> bool {
     let mut back = false;
     ui.horizontal(|ui| {
-        if round_button(ui, theme, IconKind::ArrowLeft, 34.0, false).on_hover_text(t("Back")).clicked() {
+        // The mouse's back side button (M4) leaves the editor too.
+        if round_button(ui, theme, IconKind::ArrowLeft, 34.0, false).on_hover_text(t("Back")).clicked()
+            || ui.input(|i| i.pointer.button_pressed(egui::PointerButton::Extra1))
+        {
             back = true;
         }
         ui.add_space(4.0);

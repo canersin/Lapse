@@ -411,6 +411,7 @@ Masaüstünün kendi yapılandırma dosyasında tuşları Lapse komutlarına da 
 | `0` to `9` | Klibin %0'ı ile %90'ı arasında atla |
 | `Home` / `End` | Başa / sona atla |
 | `I` / `O` (or `[` / `]`) | Seçimin başlangıcını / bitişini ayarla |
+| Farenin geri / ileri tuşları | Düzenleyiciden çık ya da önceki / sonraki sayfaya git |
 | `Ctrl+Z` / `Ctrl+Y` | Geri / ileri al (`Ctrl+Shift+Z` de ileri alır) |
 | `Delete` | Seçili metni, çıkartmayı veya katmanı kaldır (ya da köşesindeki kırmızı çöp kutusu düğmesi veya sağ tık > Sil) |
 | `Ctrl+V` | Kopyalanan bir resim, video veya ses dosyası ekle |

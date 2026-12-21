@@ -220,11 +220,13 @@ pub fn render_nav_rail(
 
             ui.add_space(6.0);
 
-            let scroll_h = (ui.available_height() - 150.0).clamp(50.0, 160.0);
+            // The list grows with the window down to the engine buttons, and scrolls past that.
+            let bottom_deck_needed = if is_recording { 135.0 } else { 95.0 };
+            let scroll_h = (ui.available_height() - bottom_deck_needed - 40.0).max(50.0);
 
             egui::ScrollArea::vertical()
                 .max_height(scroll_h)
-                .auto_shrink([false; 2])
+                .auto_shrink([false, true])
                 .show(ui, |ui| {
                     let row_width = ui.available_width() - 4.0;
 
@@ -294,7 +296,6 @@ pub fn render_nav_rail(
                     }
                 });
 
-            let bottom_deck_needed = if is_recording { 135.0 } else { 95.0 };
             let flex_space = ui.available_height() - bottom_deck_needed - 14.0;
             if flex_space > 0.0 {
                 ui.add_space(flex_space);

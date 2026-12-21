@@ -447,6 +447,7 @@ You can also bind keys in the desktop's own config to Lapse commands; see
 | `0` to `9` | Jump to 0% to 90% of the clip |
 | `Home` / `End` | Jump to the start / end |
 | `I` / `O` (or `[` / `]`) | Set the start / end of the selection |
+| Mouse back / forward buttons | Leave the editor, or go to the previous / next page |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo (`Ctrl+Shift+Z` redoes too) |
 | `Delete` | Remove the selected text, sticker or overlay (or the red trash button on its corner, or right-click > Delete) |
 | `Ctrl+V` | Add a copied image, video or sound file |

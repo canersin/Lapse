@@ -49,6 +49,10 @@ pub struct LapseApp {
     pub player_state: Option<PlayerState>,
     /// A clip that kept playing small after the editor was left.
     pub mini_player: Option<PlayerState>,
+    /// Pages visited before and after the current one, for the mouse's back and forward buttons.
+    nav_back: Vec<NavigationTab>,
+    nav_forward: Vec<NavigationTab>,
+    nav_seen: NavigationTab,
     last_open_request_check: Instant,
     last_frame: Instant,
     /// Whether we put the window in fullscreen for the player.
@@ -181,6 +185,9 @@ impl LapseApp {
             capture_start_seq: 0,
             player_state: None,
             mini_player: None,
+            nav_back: Vec::new(),
+            nav_forward: Vec::new(),
+            nav_seen: NavigationTab::Home,
             last_open_request_check: Instant::now(),
             last_frame: Instant::now(),
             window_fullscreen: false,
@@ -268,6 +275,37 @@ impl LapseApp {
         }
     }
 
+    /// The mouse's side buttons: back (M4) goes to the page before, forward (M5) returns.
+    /// In the clip editor, back leaves the editor instead (see the trimmer header).
+    fn mouse_navigation(&mut self, ctx: &egui::Context) {
+        if self.state.active_tab != self.nav_seen {
+            self.nav_back.push(self.nav_seen);
+            if self.nav_back.len() > 50 {
+                self.nav_back.remove(0);
+            }
+            self.nav_forward.clear();
+            self.nav_seen = self.state.active_tab;
+        }
+        if self.player_state.is_some() {
+            return;
+        }
+        let (back, forward) = ctx.input(|i| {
+            (i.pointer.button_pressed(egui::PointerButton::Extra1), i.pointer.button_pressed(egui::PointerButton::Extra2))
+        });
+        let (from, to) = if back {
+            (&mut self.nav_back, &mut self.nav_forward)
+        } else if forward {
+            (&mut self.nav_forward, &mut self.nav_back)
+        } else {
+            return;
+        };
+        if let Some(tab) = from.pop() {
+            to.push(self.state.active_tab);
+            self.state.active_tab = tab;
+            self.nav_seen = tab;
+        }
+    }
+
     /// Grip on the sidebar's right edge. Dragging it sets the width; dragging it almost
     /// shut collapses the sidebar, and dragging a collapsed one out expands it again.
     fn sidebar_resize_handle(&mut self, ctx: &egui::Context, sidebar: egui::Rect, max_width: f32, on_right: bool) {
@@ -316,6 +354,7 @@ impl eframe::App for LapseApp {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.mouse_navigation(ctx);
         crate::gui::components::motion::set_wobbly(self.config.wobbly_motion);
         crate::gui::components::motion::set_wobble_amount(self.config.wobble_amount);
         // vsync is off, so every input event repaints at once: a 1000 Hz mouse while

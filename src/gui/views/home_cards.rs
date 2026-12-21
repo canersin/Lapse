@@ -271,6 +271,29 @@ fn status_card(ui: &mut egui::Ui, h: &mut Home<'_>) {
     let continuous = status.map(|s| s.mode == "Continuous").unwrap_or(false);
     let waiting = status.map(|s| s.waiting_for_game).unwrap_or(false);
     let hotkey = format_hotkey(h.config.hotkey_replay, h.config.hotkey_replay_mod);
+    // The buttons need this much room; when the card is narrower than the text plus the
+    // buttons, the buttons go on their own row under the text instead of over it.
+    let buttons_w = if recording {
+        if continuous { 90.0 } else { 220.0 }
+    } else if waiting {
+        0.0
+    } else {
+        200.0
+    };
+    let side_by_side = ui.available_width() >= 52.0 + 12.0 + 300.0 + buttons_w;
+    let text_w = if side_by_side { ui.available_width() - 52.0 - 12.0 - buttons_w - 12.0 } else { ui.available_width() - 52.0 - 12.0 };
+    let buttons = |ui: &mut egui::Ui, h: &mut Home<'_>| {
+        if recording {
+            if m3_outlined_button(ui, theme, t("Stop")).clicked() {
+                (h.on_command)(ipc::Command::Stop);
+            }
+            if !continuous && m3_filled_button_sized(ui, theme, t("Save"), Vec2::new(110.0, 38.0)).clicked() {
+                (h.on_command)(ipc::Command::SaveReplay);
+            }
+        } else if !waiting && m3_filled_button_sized(ui, theme, t("Start Replay Buffer"), Vec2::new(190.0, 38.0)).clicked() {
+            (h.on_command)(ipc::Command::StartReplay);
+        }
+    };
     ui.horizontal(|ui| {
         let (logo, _) = ui.allocate_exact_size(Vec2::splat(52.0), Sense::hover());
         // Five quick clicks: the rewind easter egg, as on the classic home page.
@@ -281,6 +304,7 @@ fn status_card(ui: &mut egui::Ui, h: &mut Home<'_>) {
         }
         ui.add_space(12.0);
         ui.vertical(|ui| {
+            ui.set_max_width(text_w.max(80.0));
             ui.horizontal_wrapped(|ui| {
                 let (title, pill) = if continuous {
                     (t("Recording everything"), Some((t("REC"), theme.error)))
@@ -306,21 +330,23 @@ fn status_card(ui: &mut egui::Ui, h: &mut Home<'_>) {
             } else {
                 t("Start it to keep the last moments of your game.").to_string()
             };
-            ui.label(RichText::new(line).size(13.0).color(theme.on_surface_variant));
+            ui.add(egui::Label::new(RichText::new(line).size(13.0).color(theme.on_surface_variant)).wrap(true));
         });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if recording {
-                if m3_outlined_button(ui, theme, t("Stop")).clicked() {
-                    (h.on_command)(ipc::Command::Stop);
-                }
-                if !continuous && m3_filled_button_sized(ui, theme, t("Save"), Vec2::new(110.0, 38.0)).clicked() {
-                    (h.on_command)(ipc::Command::SaveReplay);
-                }
-            } else if !waiting && m3_filled_button_sized(ui, theme, t("Start Replay Buffer"), Vec2::new(190.0, 38.0)).clicked() {
-                (h.on_command)(ipc::Command::StartReplay);
-            }
-        });
+        if side_by_side {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| buttons(ui, h));
+        }
     });
+    if !side_by_side && buttons_w > 0.0 {
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            ui.add_space(64.0);
+            // Left to right here, so Save comes first as it does on the right side.
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center).with_main_justify(false), |ui| {
+                ui.set_max_width(buttons_w);
+                buttons(ui, h)
+            });
+        });
+    }
 }
 
 fn card_body(ui: &mut egui::Ui, h: &mut Home<'_>, card: Card) {
