@@ -88,7 +88,8 @@ The settings tabs.
 ## Installation
 
 Lapse needs these programs at run time. The packages below pull them in for
-you; with the plain binary you install them yourself.
+you (the .deb, .rpm, AppImage and Flatpak have gpu-screen-recorder inside); with
+the plain binary you install them yourself.
 
 | Program | Needed for | Required |
 |---|---|---|
@@ -125,9 +126,8 @@ sudo apt install ./lapse_<version>-1_amd64.deb
 ```
 
 `apt` installs the dependencies listed in the package. gpu-screen-recorder is
-not in the Debian and Ubuntu archives; install it from
-[its own instructions](https://git.dec05eba.com/gpu-screen-recorder/about/)
-or use the Flatpak or AppImage below.
+not in the Debian and Ubuntu archives, so the package brings its own copy in
+`/usr/lib/lapse`; a gpu-screen-recorder you install yourself is used instead.
 
 ### Fedora, openSUSE, Nobara (.rpm)
 
@@ -143,9 +143,8 @@ On openSUSE use `sudo zypper install ./lapse-<version>-1.x86_64.rpm`.
 Fedora's own `ffmpeg-free` can't encode H.264 in software, so exports then always
 use the GPU. For software exports too, switch to the full ffmpeg from
 [RPM Fusion](https://rpmfusion.org/Configuration):
-`sudo dnf swap ffmpeg-free ffmpeg --allowerasing`. Install gpu-screen-recorder
-from [its own instructions](https://git.dec05eba.com/gpu-screen-recorder/about/)
-if your distribution doesn't have it.
+`sudo dnf swap ffmpeg-free ffmpeg --allowerasing`. The package brings its own
+gpu-screen-recorder in `/usr/lib/lapse`; one installed on the system is used instead.
 
 ### Gentoo (compiled with make)
 
@@ -296,7 +295,10 @@ chmod +x Lapse-<version>-x86_64.AppImage
 
 It starts the recording service and opens the window. It runs on any
 distribution with glibc 2.35 or newer (Ubuntu 22.04, Debian 12 and later);
-gpu-screen-recorder and ffmpeg must be installed on the system. On musl systems
+ffmpeg must be installed on the system. gpu-screen-recorder comes inside (one
+installed on the system is used instead). On Wayland that copy has no standing
+permission to read the screen directly, so it may ask for your password, or Lapse
+records through screen sharing and asks you to pick a screen. On musl systems
 (Alpine, Void musl) build from source (see above) or use the Flatpak.
 
 ### Plain binary (any distribution)

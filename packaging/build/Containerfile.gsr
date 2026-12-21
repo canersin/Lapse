@@ -1,0 +1,19 @@
+# Builds gpu-screen-recorder for the .deb, .rpm and AppImage, on the same Ubuntu 22.04
+# (glibc 2.35) as the Lapse binary. FFmpeg is linked in statically (-Dffmpeg_static),
+# so the result only needs libraries every desktop has (libva, libdrm, pipewire, X11, ...).
+FROM docker.io/library/ubuntu:22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential pkg-config ca-certificates curl git python3-pip ninja-build \
+        make nasm cmake perl \
+        libx11-dev libxcomposite-dev libxrandr-dev libxfixes-dev libxdamage-dev \
+        libpulse-dev libva-dev libdrm-dev libwayland-dev libdbus-1-dev libcap-dev \
+        libpipewire-0.3-dev libspa-0.2-dev libgl-dev libegl-dev libglvnd-dev \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip3 install --no-cache-dir meson
+# FFmpeg's Vulkan encoders need newer headers than Ubuntu 22.04 has (header-only;
+# the Vulkan library itself is loaded at run time).
+RUN git clone --depth 1 --branch v1.4.317 https://github.com/KhronosGroup/Vulkan-Headers /tmp/vk \
+    && cmake -S /tmp/vk -B /tmp/vk/build -DCMAKE_INSTALL_PREFIX=/usr && cmake --install /tmp/vk/build \
+    && rm -rf /tmp/vk

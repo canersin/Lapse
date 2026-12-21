@@ -52,6 +52,14 @@ pub mod update;
 mod utils;
 mod voice;
 
+/// `../lib/lapse` next to this program, when it holds a gpu-screen-recorder.
+#[cfg(unix)]
+fn bundled_recorder_dir() -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?.parent()?.join("lib/lapse");
+    dir.join("gpu-screen-recorder").is_file().then_some(dir)
+}
+
 fn main() -> anyhow::Result<()> {
     // Started from a bare environment (some launchers, cron, `env -i`), Lapse would not
     // find the running daemon's socket and start a second one, and could not run pactl.
@@ -66,6 +74,16 @@ fn main() -> anyhow::Result<()> {
         }
         if std::env::var_os("PATH").map_or(true, |p| p.is_empty()) {
             std::env::set_var("PATH", "/usr/local/bin:/usr/bin:/bin");
+        }
+        // The .deb, .rpm and AppImage bring their own gpu-screen-recorder in ../lib/lapse;
+        // it goes last in PATH, so one installed on the system still wins.
+        if utils::find_in_path("gpu-screen-recorder").is_none() {
+            if let Some(dir) = bundled_recorder_dir() {
+                let mut path = std::env::var_os("PATH").unwrap_or_default();
+                path.push(":");
+                path.push(dir);
+                std::env::set_var("PATH", path);
+            }
         }
     }
 

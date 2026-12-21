@@ -9,6 +9,9 @@ Summary:        Save the last moments of your game and trim clips
 License:        GPL-3.0-only
 URL:            https://github.com/canersin/Lapse
 Source0:        Lapse-%{version}-x86_64.tar.gz
+# gpu-screen-recorder, built with FFmpeg linked in; its libraries are found automatically.
+Source1:        gpu-screen-recorder
+Source2:        gsr-kms-server
 ExclusiveArch:  x86_64
 
 # Linked libraries are found automatically; these are loaded at start-up.
@@ -26,7 +29,6 @@ Requires:       libdbus-1.so.3()(64bit)
 # Programs, by path: the package names differ between Fedora and openSUSE.
 Requires:       /usr/bin/ffmpeg
 Requires:       /usr/bin/ffprobe
-Recommends:     gpu-screen-recorder
 Recommends:     mpv
 
 %description
@@ -42,6 +44,9 @@ Counter-Strike 2 and Dota 2, per-game settings and Discord Rich Presence.
 
 %install
 install -Dm755 lapse %{buildroot}%{_bindir}/lapse
+# Used when the system has no gpu-screen-recorder of its own.
+install -Dm755 %{SOURCE1} %{buildroot}/usr/lib/lapse/gpu-screen-recorder
+install -Dm755 %{SOURCE2} %{buildroot}/usr/lib/lapse/gsr-kms-server
 install -Dm644 lapse.desktop %{buildroot}%{_datadir}/applications/lapse.desktop
 install -Dm644 icon.png %{buildroot}%{_datadir}/icons/hicolor/512x512/apps/lapse.png
 install -Dm644 lapse.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/lapse.svg
@@ -51,6 +56,10 @@ install -Dm644 lapse-symbolic.svg %{buildroot}%{_datadir}/icons/hicolor/symbolic
 %license LICENSE
 %doc README.md
 %{_bindir}/lapse
+%dir /usr/lib/lapse
+/usr/lib/lapse/gpu-screen-recorder
+# Lets it record the screen directly without asking for a password each time.
+%caps(cap_sys_admin+ep) /usr/lib/lapse/gsr-kms-server
 %{_datadir}/applications/lapse.desktop
 %{_datadir}/icons/hicolor/512x512/apps/lapse.png
 %{_datadir}/icons/hicolor/scalable/apps/lapse.svg

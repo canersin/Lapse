@@ -88,7 +88,8 @@ Ayar sekmeleri.
 ## Kurulum
 
 Lapse çalışırken bu programlara ihtiyaç duyar. Aşağıdaki paketler bunları senin
-için kurar; düz binary ile kullanacaksan kendin kurmalısın.
+için kurar (.deb, .rpm, AppImage ve Flatpak'in içinde gpu-screen-recorder gelir);
+düz binary ile kullanacaksan kendin kurmalısın.
 
 | Program | Ne için gerekli | Gerekli mi |
 |---|---|---|
@@ -124,8 +125,8 @@ sudo apt install ./lapse_<version>-1_amd64.deb
 ```
 
 `apt`, pakette listelenen bağımlılıkları kurar. gpu-screen-recorder Debian ve
-Ubuntu depolarında yok; [kendi kurulum adımlarından](https://git.dec05eba.com/gpu-screen-recorder/about/)
-kur veya aşağıdaki Flatpak ya da AppImage'i kullan.
+Ubuntu depolarında yok, bu yüzden paket kendi kopyasını `/usr/lib/lapse` içine
+getirir; kendin kurduğun bir gpu-screen-recorder varsa o kullanılır.
 
 ### Fedora, openSUSE, Nobara (.rpm)
 
@@ -140,8 +141,8 @@ openSUSE'te `sudo zypper install ./lapse-<version>-1.x86_64.rpm` kullan.
 Fedora'nın kendi `ffmpeg-free` paketi H.264'ü yazılımsal kodlayamadığı için
 dışa aktarmalar her zaman GPU ile yapılır. Yazılımsal dışa aktarma da istersen
 [RPM Fusion](https://rpmfusion.org/Configuration)'dan tam ffmpeg'e geç:
-`sudo dnf swap ffmpeg-free ffmpeg --allowerasing`. Dağıtımda gpu-screen-recorder
-yoksa [kendi kurulum adımlarından](https://git.dec05eba.com/gpu-screen-recorder/about/) kur.
+`sudo dnf swap ffmpeg-free ffmpeg --allowerasing`. Paket kendi gpu-screen-recorder'ını
+`/usr/lib/lapse` içine getirir; sistemde kurulu olan varsa o kullanılır.
 
 ### Gentoo (make ile derlenir)
 
@@ -291,8 +292,10 @@ chmod +x Lapse-<version>-x86_64.AppImage
 ```
 
 Kayıt servisini başlatır ve pencereyi açar. glibc 2.35 veya daha yeni olan her
-dağıtımda çalışır (Ubuntu 22.04, Debian 12 ve sonrası); gpu-screen-recorder ve
-ffmpeg sistemde kurulu olmalı. musl sistemlerde (Alpine, Void musl) kaynaktan
+dağıtımda çalışır (Ubuntu 22.04, Debian 12 ve sonrası); ffmpeg sistemde kurulu
+olmalı. gpu-screen-recorder içinde gelir (sistemde kurulu olan varsa o kullanılır);
+Wayland'de içindeki kopyanın ekranı doğrudan okuma izni olmadığı için şifre
+sorabilir ya da Lapse ekran paylaşımı üzerinden kaydedip ekran seçmeni ister. musl sistemlerde (Alpine, Void musl) kaynaktan
 derle (yukarıya bak) veya Flatpak'i kullan.
 
 ### Düz binary (her dağıtım)
