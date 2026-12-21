@@ -278,6 +278,8 @@ impl AudioMix {
                     "game" => (self.game, 1.0),
                     "mic" => (self.mic, self.mic_volume),
                     "chat" => (true, 1.0),
+                    // The separate tracks make up the sound; this copy of all of them would double it.
+                    crate::tracks::TRACK_MIX => (false, 1.0),
                     s if s.starts_with("app:") => (true, 1.0),
                     _ => (true, 1.0),
                 };
@@ -1020,7 +1022,9 @@ fn plan_audio(mix: &AudioMix, tracks: usize, single_track: bool) -> AudioOut {
             return AudioOut::None;
         }
 
-        let all_active = active_tracks.len() == tracks;
+        // The "all sounds" track is never active itself; it is kept along with the rest.
+        let mixes = mix.tracks.iter().take(tracks).filter(|t| t.name == crate::tracks::TRACK_MIX).count();
+        let all_active = active_tracks.len() + mixes == tracks;
         let all_untouched = active_tracks.iter().all(|(_, t)| (t.volume - 1.0).abs() < 0.01 && !(mix.denoise && t.name == "mic"));
 
         if all_active && all_untouched && !mix.normalize && (!single_track || tracks == 1) {
@@ -1855,6 +1859,14 @@ fn start_size(req: ExportRequest, target: SizeTarget) -> ExportJob {
 
 pub fn start(mut req: ExportRequest) -> ExportJob {
     add_cards(&mut req);
+    // A clip with an "all sounds" track: mix the separate tracks by name (the plain
+    // game-and-mic mix would take that track for the game and double it).
+    if req.audio.tracks.is_empty() {
+        let names = crate::tracks::load_for(&req.input, 0);
+        if names.iter().any(|n| n == crate::tracks::TRACK_MIX) {
+            req.audio.init_tracks(&names);
+        }
+    }
     if crate::effects::changes(req.start, req.end, &req.effects) && !matches!(req.preset, ExportPreset::Audio(_)) {
         return start_with_effects(req);
     }

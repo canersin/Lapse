@@ -763,7 +763,7 @@ pub fn mixer(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut PlayerState) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::new(6.0, 10.0);
         for (i, track) in audio.tracks.iter_mut().enumerate() {
-            if silent.get(i).copied().unwrap_or(false) {
+            if silent.get(i).copied().unwrap_or(false) || track.name == crate::tracks::TRACK_MIX {
                 continue;
             }
             let label = crate::tracks::track_label(&track.name);
@@ -846,7 +846,7 @@ fn audio_row(ui: &mut egui::Ui, theme: &MonetTheme, audio: &mut AudioMix, tracks
                 audio.init_tracks(track_names);
             }
             for (i, track) in audio.tracks.iter_mut().enumerate() {
-                if silent.get(i).copied().unwrap_or(false) {
+                if silent.get(i).copied().unwrap_or(false) || track.name == crate::tracks::TRACK_MIX {
                     continue;
                 }
                 let label = crate::tracks::track_label(&track.name);

@@ -491,7 +491,7 @@ Ayarların iki görünümü var. **Basit** çoğu kişinin ihtiyacı olanları g
 - **Mikrofon**: giriş cihazı veya None.
 - **Gürültü bastırma** (Linux): mikrofonundan klavye, fan ve arka plan gürültüsünü RNNoise ile temizler. Lapse "Virtual-Microphone" adında bir mikrofon ekler; Discord'da ve oyunlarda da bunu seç ya da **Varsayılan mikrofon olarak kullan**'u aç, böylece her uygulama temizlenmiş sesi duyar.
 - **Mikrofon gücü**: sesini kliplerde yükseltir; bozmasın diye yumuşak bir limitör var.
-- **Ayrı kanallar**: masaüstü sesi ve mikrofon iki ayrı ses kanalı olur, böylece sonra sesini sessize alabilirsin.
+- **Ayrı kanallar**: masaüstü sesi ve mikrofon iki ayrı ses kanalı olur, böylece sonra sesini sessize alabilirsin. Birden fazla kanal olunca ilk kanal hepsinin karışımıdır; böylece yalnızca ilk kanalı çalan video oynatıcılar, tarayıcılar ve Discord her sesi duyar. Lapse'in düzenleyicisi ayrı kanallarla çalışır. Kanalların adları videonun içine yazılır; oynatıcılar bunları gösterir ve kliplerinin yanında fazladan dosya durmaz.
 - **Ayrı uygulama sesi**: seçtiğin uygulamalar (örneğin oyun, Discord ve Spotify) kendi kanalını alır, böylece düzenleyicide birini sessize alabilir veya kısabilirsin. **Uygulamaları otomatik bul** ses çalan her uygulamaya kendi kanalını verir. Yeni klipler için geçerli.
 - **Asla kaydetme**: sesi hiçbir kanala konmayan uygulamalar.
 - **Ses senkronu**: kliplerinde ses görüntüden önce ya da sonra geliyorsa buradan kaydır (milisaniye cinsinden). **Son klipten ölç** yüksek sesleri ekrandaki ani değişimlerle karşılaştırıp bir değer önerir; silah sesleri veya patlamalarda en iyi sonucu verir.

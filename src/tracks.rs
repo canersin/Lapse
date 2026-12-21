@@ -1,12 +1,16 @@
-//! Per-track metadata for recorded audio tracks in a clip.
-//! Stored next to the clip as `<clip name>.tracks.json` (or next to thumbnails),
-//! containing an array of track identifier strings, e.g. ["game", "chat", "mic"].
+//! Per-track metadata for recorded audio tracks in a clip: an array of track identifier
+//! strings, e.g. ["mix", "game", "mic"]. Kept as `<clip name>.tracks.json` in the hidden
+//! thumbnails folder, and written into the video itself as each track's name, so it
+//! survives the clip being moved. (Older clips have the file next to them; it is moved
+//! into the hidden folder when the clip is next opened.)
 
 use std::path::{Path, PathBuf};
 
 pub const TRACK_GAME: &str = "game";
 pub const TRACK_CHAT: &str = "chat";
 pub const TRACK_MIC: &str = "mic";
+/// All the other tracks mixed, first in the file for players and Discord.
+pub const TRACK_MIX: &str = "mix";
 
 /// Returns the path to the sidecar file next to the clip video file.
 pub fn path_for_clip(video: &Path) -> PathBuf {
@@ -20,14 +24,10 @@ pub fn path_for_thumb(save_path: &Path, video: &Path) -> PathBuf {
     crate::clip_index::thumb_dir(save_path).join(format!("{}.tracks.json", name))
 }
 
-/// Saves the track names for a clip next to the clip and in the thumbnails directory.
+/// Saves the track names for a clip in the (hidden) thumbnails directory.
 pub fn save(save_path: &Path, video: &Path, tracks: &[String]) {
     if tracks.is_empty() {
         return;
-    }
-    let clip_sidecar = path_for_clip(video);
-    if let Ok(json) = serde_json::to_vec_pretty(tracks) {
-        let _ = std::fs::write(&clip_sidecar, &json);
     }
     let thumb_sidecar = path_for_thumb(save_path, video);
     if let Some(parent) = thumb_sidecar.parent() {
@@ -38,6 +38,28 @@ pub fn save(save_path: &Path, video: &Path, tracks: &[String]) {
     }
 }
 
+/// Moves the track-name files older versions left next to clips into the hidden
+/// thumbnails folder, so the clips folders only hold videos. Nothing is deleted.
+pub fn tidy(save_path: &Path) {
+    fn walk(root: &Path, dir: &Path, depth: usize) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for e in entries.flatten() {
+            let p = e.path();
+            let name = e.file_name().to_string_lossy().to_string();
+            if p.is_dir() && depth < 3 && !name.starts_with('.') {
+                walk(root, &p, depth + 1);
+            } else if let Some(video_name) = name.strip_suffix(".tracks.json").filter(|v| !name.starts_with('.') && [".mp4", ".mkv", ".mov", ".webm"].iter().any(|x| v.ends_with(x))) {
+                let hidden = path_for_thumb(root, &dir.join(video_name));
+                if let Some(parent) = hidden.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                let _ = std::fs::rename(&p, &hidden);
+            }
+        }
+    }
+    walk(save_path, save_path, 0);
+}
+
 /// Loads track identifiers for a clip.
 /// If no sidecar file exists, falls back to default track assignment based on track_count:
 /// 0 => []
@@ -45,11 +67,21 @@ pub fn save(save_path: &Path, video: &Path, tracks: &[String]) {
 /// 2 => ["game", "mic"]
 /// 3 => ["game", "chat", "mic"]
 pub fn load_for(video: &Path, track_count: usize) -> Vec<String> {
-    // 1. Try next to clip: <clip.mp4>.tracks.json
+    // 1. Older clips: next to the clip. Moved into the hidden folder, so the clips
+    // folder only holds videos.
     let p1 = path_for_clip(video);
     if let Ok(data) = std::fs::read(&p1) {
         if let Ok(list) = serde_json::from_slice::<Vec<String>>(&data) {
             if !list.is_empty() {
+                // The clips folder's hidden folder: one up for clips in a game's folder.
+                let parent = video.parent();
+                let dir = [parent.and_then(|p| p.parent()), parent].into_iter().flatten().find(|d| d.join(".thumbnails").is_dir()).or(parent);
+                if let Some(dir) = dir {
+                    let hidden = path_for_thumb(dir, video);
+                    if std::fs::create_dir_all(dir.join(".thumbnails")).is_ok() && std::fs::rename(&p1, &hidden).is_err() {
+                        eprintln!("[tracks] could not move {}", p1.display());
+                    }
+                }
                 return list;
             }
         }
@@ -78,7 +110,13 @@ pub fn load_for(video: &Path, track_count: usize) -> Vec<String> {
         }
     }
 
-    // 4. A trimmed copy made before exports kept the names: use the original clip's.
+    // 4. The names written into the video (a clip moved without its folder).
+    let inside = names_in_video(video);
+    if !inside.is_empty() && (track_count == 0 || inside.len() == track_count) {
+        return inside;
+    }
+
+    // 5. A trimmed copy made before exports kept the names: use the original clip's.
     if let Some(original) = untrimmed(video) {
         let list = load_for(&original, 0);
         if !list.is_empty() && (track_count == 0 || list.len() == track_count) {
@@ -98,6 +136,64 @@ fn untrimmed(video: &Path) -> Option<PathBuf> {
     }
     let ext = video.extension().and_then(|e| e.to_str()).unwrap_or("mp4");
     Some(video.with_file_name(format!("{}.{}", base, ext)))
+}
+
+/// The name each track has inside the video: what players show (VLC, mpv). Also how the
+/// names come back for a clip moved without its hidden folder.
+fn written_name(track: &str) -> String {
+    match track {
+        TRACK_MIX => "All sounds".to_string(),
+        TRACK_GAME => "Game & desktop".to_string(),
+        TRACK_CHAT => "Chat & music".to_string(),
+        TRACK_MIC => "Microphone".to_string(),
+        other => other.to_string(),
+    }
+}
+
+fn from_written_name(name: &str) -> String {
+    match name {
+        "All sounds" => TRACK_MIX.to_string(),
+        "Game & desktop" => TRACK_GAME.to_string(),
+        "Chat & music" => TRACK_CHAT.to_string(),
+        "Microphone" => TRACK_MIC.to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// Track names read back from the video, when every track has one of Lapse's names.
+fn names_in_video(video: &Path) -> Vec<String> {
+    let Ok(out) = crate::utils::ffprobe_cmd()
+        .args(["-v", "error", "-select_streams", "a", "-show_entries", "stream_tags=handler_name", "-of", "csv=p=0"])
+        .arg(video)
+        .output()
+    else {
+        return Vec::new();
+    };
+    let names: Vec<String> = String::from_utf8_lossy(&out.stdout).lines().map(|l| from_written_name(l.trim())).collect();
+    let known = |n: &String| [TRACK_MIX, TRACK_GAME, TRACK_CHAT, TRACK_MIC].contains(&n.as_str()) || n.starts_with("app:");
+    if names.len() > 1 && names.iter().all(known) {
+        names
+    } else {
+        Vec::new()
+    }
+}
+
+/// Writes the track names into the video (a quick copy, nothing is encoded again).
+pub fn write_into_video(video: &Path, tracks: &[String]) {
+    if tracks.len() < 2 {
+        return;
+    }
+    let name = video.file_name().unwrap_or_default().to_string_lossy();
+    let tmp = video.with_file_name(format!(".{}.names.mp4", name));
+    let mut cmd = crate::utils::ffmpeg_cmd();
+    cmd.args(["-y", "-loglevel", "error", "-i"]).arg(video).args(["-map", "0", "-c", "copy"]);
+    for (i, t) in tracks.iter().enumerate() {
+        cmd.arg(format!("-metadata:s:a:{i}")).arg(format!("handler_name={}", written_name(t)));
+    }
+    let ok = cmd.arg(&tmp).status().is_ok_and(|s| s.success());
+    if !(ok && std::fs::rename(&tmp, video).is_ok()) {
+        let _ = std::fs::remove_file(&tmp);
+    }
 }
 
 pub fn default_tracks_for_count(track_count: usize) -> Vec<String> {
@@ -121,6 +217,7 @@ pub fn label_for_track(kind: &str) -> &'static str {
         TRACK_GAME => "Game & desktop",
         TRACK_CHAT => "Chat & music",
         TRACK_MIC => "Microphone",
+        TRACK_MIX => "All sounds",
         _ => "Audio track",
     }
 }
@@ -235,5 +332,57 @@ mod tests {
         let p = std::path::Path::new("/c/Deadlock/Deadlock_2026-12-03_01-35-06_trim_015005_trim_161705.mp4");
         assert_eq!(super::untrimmed(p).unwrap(), std::path::Path::new("/c/Deadlock/Deadlock_2026-12-03_01-35-06_trim_015005.mp4"));
         assert!(super::untrimmed(std::path::Path::new("/c/Replay_2026-12-03.mp4")).is_none());
+    }
+}
+
+#[cfg(test)]
+mod mix_track {
+    /// Needs ffmpeg: `cargo test mix_track -- --ignored`.
+    #[test]
+    #[ignore]
+    fn names_go_into_the_video_and_exports_leave_the_mix_out() {
+        let dir = std::env::temp_dir().join(format!("lapse-mixtrack-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let clip = dir.join("Replay_test.mp4");
+        // "All sounds" = the game tone; "game" = the same tone; "mic" = silence.
+        let ok = crate::utils::ffmpeg_cmd()
+            .args(["-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=320x240:d=3", "-f", "lavfi", "-i", "sine=f=440:d=3", "-f", "lavfi", "-i", "sine=f=440:d=3", "-f", "lavfi", "-i", "anullsrc=d=3"])
+            .args(["-map", "0", "-map", "1", "-map", "2", "-map", "3", "-shortest", "-c:v", "libx264", "-c:a", "aac"])
+            .arg(&clip)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok);
+        let names: Vec<String> = ["mix", "game", "mic"].map(String::from).to_vec();
+        super::write_into_video(&clip, &names);
+        assert_eq!(super::names_in_video(&clip), names);
+        // No file next to the clip; the names are found in the video.
+        assert_eq!(super::load_for(&clip, 3), names);
+        assert!(std::fs::read_dir(&dir).unwrap().count() == 1);
+
+        // A Discord-size export mixes game and mic only: as loud as the tone, not twice.
+        let loudness = |path: &std::path::Path| -> f64 {
+            let out = crate::utils::ffmpeg_cmd().args(["-nostdin", "-i"]).arg(path).args(["-map", "0:a:0", "-af", "volumedetect", "-f", "null", "-"]).output().unwrap();
+            let text = String::from_utf8_lossy(&out.stderr).to_string();
+            text.lines().find_map(|l| l.split("max_volume:").nth(1)).and_then(|v| v.trim().trim_end_matches(" dB").parse().ok()).unwrap()
+        };
+        let out = dir.join("out.mp4");
+        let job = crate::export::start(crate::export::ExportRequest {
+            effects: Default::default(),
+            input: clip.clone(),
+            start: 0.0,
+            end: 3.0,
+            preset: crate::export::ExportPreset::Web,
+            audio: crate::export::AudioMix::default(),
+            output: out.clone(),
+            crop: None,
+            overlays: Vec::new(),
+        });
+        while job.is_running() {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let (src, exported) = (loudness(&clip), loudness(&out));
+        assert!((exported - src).abs() < 1.5, "source {src} dB, export {exported} dB");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

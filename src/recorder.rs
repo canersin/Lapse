@@ -279,6 +279,40 @@ fn separated_apps(config: &Config, heard_apps: &[String]) -> Vec<String> {
     apps
 }
 
+/// With several sound tracks, a first one with all of them mixed. Players, browsers and
+/// Discord play only the first track, which would otherwise be the game alone (or, when
+/// the game itself has a track of its own, almost nothing). Lapse's editor and exports
+/// use the separate tracks and leave this one out.
+fn with_mix_track(config: &Config, running_audio_apps: &[String], mut args: Vec<String>, mut tracks: Vec<String>) -> (Vec<String>, Vec<String>) {
+    if args.len() < 2 {
+        return (args, tracks);
+    }
+    let is_app = |a: &str| a.split('|').any(|p| p.starts_with("app:") || p.starts_with("app-inverse:"));
+    let mut parts: Vec<String> = Vec::new();
+    if args.iter().any(|a| a.contains("app-inverse:")) {
+        // Everything except "Never record".
+        let mut excluded: Vec<String> = Vec::new();
+        for app in &config.excluded_apps {
+            let resolved = resolve_app_name(app, running_audio_apps);
+            if !excluded.iter().any(|e| e.eq_ignore_ascii_case(&resolved)) {
+                excluded.push(resolved);
+            }
+        }
+        if excluded.is_empty() {
+            let output = &config.audio_output;
+            parts.push(if output.is_empty() || output == "None" { "default_output".to_string() } else { output.clone() });
+        } else {
+            parts.push(excluded.iter().map(|a| format!("app-inverse:{}", a)).collect::<Vec<_>>().join("|"));
+        }
+    } else {
+        parts.extend(args.iter().filter(|a| is_app(a)).cloned());
+    }
+    parts.extend(args.iter().filter(|a| !is_app(a)).cloned());
+    args.insert(0, parts.join("|"));
+    tracks.insert(0, crate::tracks::TRACK_MIX.to_string());
+    (args, tracks)
+}
+
 pub fn build_gsr_audio_args(
     config: &Config,
     denoise_available: bool,
@@ -591,6 +625,10 @@ fn handle_saved_replay(shared: &Shared, base_save_path: &Path, saved: PathBuf) {
     let offset = shared.audio_offset_ms.load(Ordering::Relaxed);
     if offset != 0 {
         shift_audio(&saved, offset);
+    }
+    // The track names go into the video, so players show them and a moved clip keeps them.
+    if let Ok(tracks) = shared.track_names.lock().map(|t| t.clone()) {
+        crate::tracks::write_into_video(&saved, &tracks);
     }
     let label = shared.pending_label.lock().ok().and_then(|mut l| l.take());
     let now = chrono::Local::now();
@@ -914,6 +952,7 @@ impl Recorder {
             }
         }
         let (args, tracks) = build_gsr_audio_args(&cfg, self.denoise_available, &running_apps, &heard, is_pw);
+        let (args, tracks) = with_mix_track(&cfg, &running_apps, args, tracks);
         if let Ok(mut t) = self.shared.track_names.lock() {
             *t = tracks;
         }
@@ -1315,8 +1354,9 @@ impl Recorder {
                             let offsets = crate::markers::offsets_since(&marks, start, duration);
                             crate::markers::save(&base, &path, &offsets);
                         }
-                        if let Ok(tracks) = shared.track_names.lock() {
+                        if let Ok(tracks) = shared.track_names.lock().map(|t| t.clone()) {
                             if !tracks.is_empty() {
+                                crate::tracks::write_into_video(&path, &tracks);
                                 crate::tracks::save(&base, &path, &tracks);
                             }
                         }
@@ -1838,6 +1878,37 @@ mod tests {
         let (args, tracks) = build_gsr_audio_args(&cfg, true, &[], &[], true);
         assert_eq!(args, vec!["default_output", "default_input"]);
         assert_eq!(tracks, vec!["game", "mic"]);
+    }
+
+    #[test]
+    fn a_first_track_mixes_everything() {
+        let mut cfg = Config::default();
+        // One track: nothing to add.
+        let (args, tracks) = build_gsr_audio_args(&cfg, true, &[], &[], true);
+        assert_eq!(with_mix_track(&cfg, &[], args, tracks), (vec!["default_output".to_string()], vec!["game".to_string()]));
+        // Game and microphone.
+        cfg.audio_input = "default_input".into();
+        let (args, tracks) = build_gsr_audio_args(&cfg, true, &[], &[], true);
+        let (args, tracks) = with_mix_track(&cfg, &[], args, tracks);
+        assert_eq!(args, vec!["default_output|default_input", "default_output", "default_input"]);
+        assert_eq!(tracks, vec!["mix", "game", "mic"]);
+        // Apps on their own tracks: the mix still leaves out "Never record".
+        cfg.separate_app_audio = true;
+        cfg.separate_apps = vec!["discord".into()];
+        cfg.excluded_apps = vec!["obs".into()];
+        let (args, tracks) = build_gsr_audio_args(&cfg, true, &[], &[], true);
+        let (args, tracks) = with_mix_track(&cfg, &[], args, tracks);
+        assert_eq!(args[0], "app-inverse:obs|default_input");
+        assert_eq!(tracks, vec!["mix", "game", "app:discord", "mic"]);
+        cfg.excluded_apps.clear();
+        let (args, tracks) = build_gsr_audio_args(&cfg, true, &[], &[], true);
+        assert_eq!(with_mix_track(&cfg, &[], args, tracks).0[0], "default_output|default_input");
+        // Only chosen apps recorded: the mix is those apps and the microphone.
+        let mut cfg = Config::default();
+        cfg.audio_apps = vec!["game.exe".into()];
+        cfg.audio_input = "default_input".into();
+        let (args, tracks) = build_gsr_audio_args(&cfg, true, &[], &[], true);
+        assert_eq!(with_mix_track(&cfg, &[], args, tracks).0[0], "app:game.exe|default_input");
     }
 
     #[test]

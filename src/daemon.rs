@@ -548,6 +548,7 @@ pub fn run_daemon() -> anyhow::Result<()> {
     std::thread::spawn(move || {
         if let Ok(cfg) = Config::load() {
             crate::shrink::remove_leftovers(&cfg.save_path);
+            crate::tracks::tidy(&cfg.save_path);
         }
         let game_open = move || match recorder_shrink.lock() {
             Ok(mut rec) => rec.status().game.is_some(),
