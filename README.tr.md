@@ -66,7 +66,7 @@ yakalar ve kendisi ekran kartında kodlar; ayrıntılar için
 
 ## Ekran görüntüleri
 
-Klip kırpma: seçim başlangıcını ve bitişini oynarken film şerit üzerinde sürükle.
+Klip kırpma: seçim başlangıcını ve bitişini oynarken film şerit üzerinde sürükle. Altındaki iki sürenin yanındaki düğmeler başlangıcı ya da bitişi videonun o anki yerine taşır, **Son 10 / 15 / 30 s** klibin sonunu bırakır, **Tüm klip** seçimi geri alır.
 
 ![Düzenleyicide klip kırpma](docs/screenshots/trim-demo.gif)
 

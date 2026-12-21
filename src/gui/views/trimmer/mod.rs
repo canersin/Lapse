@@ -25,7 +25,7 @@ use eframe::egui::{self, Color32, Key, Margin, Pos2, Rect, Response, RichText, S
 use std::time::Duration;
 
 use crate::export::{CropAspect, CropHandle, CropRect};
-use crate::gui::components::button::{m3_field_style, m3_small_button};
+use crate::gui::components::button::{m3_field_style, m3_small_button, m3_small_button_colored};
 use crate::gui::components::dropdown::m3_dropdown;
 use crate::gui::components::icon::{draw_vector_icon, IconKind};
 use crate::gui::components::motion::{centered_label, ease_out, hover_t, lerp_color, FAST};
@@ -636,13 +636,23 @@ pub fn time_field_secs(ui: &mut egui::Ui, secs: &mut f64, min: f64, max: f64) ->
     changed
 }
 
-fn time_field(ui: &mut egui::Ui, value: &mut Duration, min: f32, max: f32) -> bool {
-    let mut secs = value.as_secs_f64();
-    let changed = time_field_secs(ui, &mut secs, min as f64, max as f64);
-    if changed {
-        *value = Duration::from_secs_f64(secs);
+fn time_field(ui: &mut egui::Ui, value: &mut Duration, min: f32, max: f32) -> Response {
+    let mut secs = value.as_secs_f64() as f32;
+    let resp = ui.add(
+        egui::DragValue::new(&mut secs)
+            .speed(0.05)
+            .clamp_range(min..=max)
+            .custom_formatter(|v, _| format_time(Duration::from_secs_f64(v.max(0.0))))
+            .custom_parser(|s| match s.split_once(':') {
+                // Accept "12.5" or "1:02.5".
+                Some((m, rest)) => Some(m.trim().parse::<f64>().ok()? * 60.0 + rest.trim().parse::<f64>().ok()?),
+                None => s.trim().parse().ok(),
+            }),
+    );
+    if resp.changed() {
+        *value = Duration::from_secs_f64(secs as f64);
     }
-    changed
+    resp
 }
 
 /// One wrapped row: selection length, start/end fields, quick picks and loop.
@@ -659,45 +669,55 @@ pub(super) fn selection(ui: &mut egui::Ui, theme: &MonetTheme, state: &mut Playe
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 // Every item on this row is ROW tall so icons, labels, fields and buttons line up.
-                const ROW: f32 = 26.0;
+                const ROW: f32 = 28.0;
                 m3_field_style(ui, theme);
                 ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
                 ui.spacing_mut().interact_size.y = ROW;
-                let (r, _) = ui.allocate_exact_size(Vec2::new(18.0, ROW), Sense::hover());
-                draw_vector_icon(ui.painter(), r.center(), 17.0, IconKind::Scissors, theme.primary);
+                let whole = state.trim_start.is_zero() && state.trim_end >= state.duration;
+
+                // Length of the selection, the thing people check most.
+                let (r, _) = ui.allocate_exact_size(Vec2::new(20.0, ROW), Sense::hover());
+                draw_vector_icon(ui.painter(), r.center(), 18.0, IconKind::Scissors, theme.primary);
                 centered_label(ui, RichText::new(t("Selection")).size(13.5).strong().color(theme.on_surface), ROW)
                     .on_hover_text(t("Tip: drag the purple handles on the timeline. Keys: Space play, , . frame step, I / O set start and end."));
                 centered_label(ui, RichText::new(format_time(len)).size(13.5).strong().color(theme.primary), ROW);
-                ui.add_space(10.0);
+                ui.add_space(14.0);
 
-                centered_label(ui, RichText::new(t("Start")).size(12.5).color(theme.on_surface_variant), ROW);
-                let max_in = (state.trim_end.as_secs_f32() - 0.1).max(0.0);
-                if time_field(ui, &mut state.trim_start, 0.0, max_in) {
-                    seek = Some(state.trim_start);
-                }
-                if m3_small_button(ui, theme, "I").on_hover_text(t("Set here (I)")).clicked() {
+                // Start and end: "set to the playhead" buttons on the outside, times in the middle.
+                if round_button(ui, theme, IconKind::MarkIn, ROW, false).on_hover_text(t("Start here (I)")).clicked() {
                     state.trim_start = state.current_time.min(state.trim_end.saturating_sub(Duration::from_millis(100)));
                 }
-                ui.add_space(6.0);
-                centered_label(ui, RichText::new(t("End")).size(12.5).color(theme.on_surface_variant), ROW);
+                let max_in = (state.trim_end.as_secs_f32() - 0.1).max(0.0);
+                if time_field(ui, &mut state.trim_start, 0.0, max_in).on_hover_text(t("Start")).changed() {
+                    seek = Some(state.trim_start);
+                }
+                centered_label(ui, RichText::new("–").size(14.0).color(theme.on_surface_variant), ROW);
                 let min_out = (state.trim_start.as_secs_f32() + 0.1).min(dur);
-                if time_field(ui, &mut state.trim_end, min_out, dur) {
+                if time_field(ui, &mut state.trim_end, min_out, dur).on_hover_text(t("End")).changed() {
                     seek = Some(state.trim_end);
                 }
-                if m3_small_button(ui, theme, "O").on_hover_text(t("Set here (O)")).clicked() {
+                if round_button(ui, theme, IconKind::MarkOut, ROW, false).on_hover_text(t("End here (O)")).clicked() {
                     state.trim_end = state.current_time.max(state.trim_start + Duration::from_millis(100)).min(state.duration);
                 }
-                ui.add_space(10.0);
+                ui.add_space(14.0);
 
                 // Quick picks: keep the last N seconds, the usual moment in a replay.
+                centered_label(ui, RichText::new(t("Last")).size(12.5).color(theme.on_surface_variant), ROW);
                 for secs in [10u64, 15, 30] {
-                    if m3_small_button(ui, theme, &format!("{} {} s", t("Last"), secs)).clicked() {
+                    let picked = state.trim_end >= state.duration
+                        && state.duration.saturating_sub(state.trim_start).as_millis().abs_diff(secs as u128 * 1000) < 50;
+                    let enabled = state.duration > Duration::from_secs(secs);
+                    let color = if picked { theme.primary } else { theme.on_surface };
+                    let chip = ui.add_enabled_ui(enabled, |ui| m3_small_button_colored(ui, theme, &format!("{} s", secs), color)).inner;
+                    if chip.clicked() {
                         state.trim_end = state.duration;
                         state.trim_start = state.duration.saturating_sub(Duration::from_secs(secs));
                         seek = Some(state.trim_start);
                     }
                 }
-                if m3_small_button(ui, theme, t("Reset")).clicked() {
+                ui.add_space(6.0);
+                let reset = ui.add_enabled_ui(!whole, |ui| m3_small_button(ui, theme, t("Whole clip"))).inner;
+                if reset.on_hover_text(t("Reset")).clicked() {
                     state.trim_start = Duration::ZERO;
                     state.trim_end = state.duration;
                 }

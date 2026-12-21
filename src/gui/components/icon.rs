@@ -46,6 +46,10 @@ pub enum IconKind {
     Sidebar,
     Crop,
     Effects,
+    /// Set the selection's start at the playhead.
+    MarkIn,
+    /// Set the selection's end at the playhead.
+    MarkOut,
 }
 
 // Icons are Material Symbols (Apache 2.0, Google), from two small fonts holding just
@@ -115,6 +119,8 @@ fn material_glyph(kind: IconKind) -> (char, bool) {
         IconKind::Sidebar => (0xf716, false),
         IconKind::Crop => (0xe3be, false),
         IconKind::Effects => (0xe663, false),
+        IconKind::MarkIn => (0xec73, false),
+        IconKind::MarkOut => (0xe31c, false),
     };
     (char::from_u32(code).unwrap_or(' '), filled)
 }

@@ -66,7 +66,7 @@ Windows Graphics Capture and encodes on the graphics card itself; see
 
 ## Screenshots
 
-Trimming a clip: drag the start and end of the selection on the filmstrip while it plays.
+Trimming a clip: drag the start and end of the selection on the filmstrip while it plays. Under it, the buttons beside the two times move the start or end to where the video is, **Last 10 / 15 / 30 s** keeps the end of the clip, and **Whole clip** undoes the selection.
 
 ![Trimming a clip in the editor](docs/screenshots/trim-demo.gif)
 
