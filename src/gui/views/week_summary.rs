@@ -108,7 +108,14 @@ fn body(ui: &mut egui::Ui, theme: &MonetTheme, w: &WeekSummary, title: bool) {
             ui.spacing_mut().item_spacing.x = 28.0;
             let stat = |ui: &mut egui::Ui, big: String, small: &str| {
                 // Unwrapped, so a narrow card moves a whole figure to the next line
-                // instead of breaking a game name into one letter per line.
+                // instead of breaking a game name into one letter per line. The wrapped
+                // row can't see how wide a nested column is, so measure it first.
+                let wide = |text: &str, size: f32| ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(size), theme.primary).size().x;
+                let need = wide(&big, 22.0).max(wide(small, 12.0));
+                let used = ui.cursor().left() - ui.max_rect().left();
+                if used > 1.0 && used + need > ui.max_rect().width() {
+                    ui.end_row();
+                }
                 ui.vertical(|ui| {
                     ui.add(egui::Label::new(RichText::new(big).size(22.0).strong().color(theme.primary)).wrap(false));
                     ui.add(egui::Label::new(RichText::new(small).size(12.0).color(theme.on_surface_variant)).wrap(false));
