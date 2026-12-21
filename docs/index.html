@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lapse: replay recorder and clip editor for games on Linux and Windows</title>
+<meta name="description" content="Free, open-source replay buffer and clip editor for games on Linux and Windows. Save the last minutes with one key, trim, export for Discord or TikTok, and share a link. A Medal and ShadowPlay alternative.">
+<meta property="og:title" content="Lapse: game clips on Linux and Windows">
+<meta property="og:description" content="Free replay buffer and clip editor. Save the last minutes with one key, trim, share.">
+<meta property="og:image" content="site/home.png">
+<link rel="icon" href="https://raw.githubusercontent.com/canersin/Lapse/main/assets/icon.png">
+<style>
+  :root {
+    --bg: #0f0f10; --surface: #1a1a1c; --surface2: #232326; --line: #2e2e33;
+    --text: #ececef; --muted: #a2a2ab; --accent: #c9b6ff; --on-accent: #1d1530;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, "Segoe UI", Roboto, sans-serif; }
+  a { color: var(--accent); }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 20px 0; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; letter-spacing: .04em; color: var(--text); text-decoration: none; }
+  .brand img { width: 32px; height: 32px; border-radius: 8px; }
+  nav { display: flex; gap: 18px; align-items: center; }
+  nav a { color: var(--muted); text-decoration: none; font-size: 15px; }
+  nav a:hover { color: var(--text); }
+  .lang { background: var(--surface2); border: 1px solid var(--line); color: var(--text); border-radius: 999px; padding: 4px 12px; cursor: pointer; font: inherit; font-size: 14px; }
+  .hero { text-align: center; padding: 56px 0 32px; }
+  .hero h1 { font-size: clamp(32px, 5vw, 52px); line-height: 1.1; margin: 0 0 16px; }
+  .hero p { color: var(--muted); font-size: 19px; max-width: 680px; margin: 0 auto 28px; }
+  .buttons { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .btn { display: inline-block; padding: 12px 24px; border-radius: 999px; text-decoration: none; font-weight: 600; }
+  .btn.primary { background: var(--accent); color: var(--on-accent); }
+  .btn.ghost { border: 1px solid var(--line); color: var(--text); }
+  .btn:hover { filter: brightness(1.1); }
+  .small { color: var(--muted); font-size: 14px; margin-top: 14px; }
+  .shot { margin: 40px auto 0; border-radius: 16px; border: 1px solid var(--line); overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+  .shot img { display: block; width: 100%; }
+  section { padding: 56px 0; }
+  h2 { font-size: 30px; margin: 0 0 24px; text-align: center; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
+  .card h3 { margin: 0 0 6px; font-size: 17px; }
+  .card p { margin: 0; color: var(--muted); font-size: 15px; }
+  .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
+  .gallery figure { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  .gallery img { display: block; width: 100%; }
+  .gallery figcaption { padding: 10px 14px; color: var(--muted); font-size: 14px; }
+  .dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  pre { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; overflow-x: auto; font-size: 14px; margin: 10px 0 0; }
+  footer { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--muted); font-size: 14px; text-align: center; }
+  [data-tr] { display: none; }
+  html[lang="tr"] [data-en] { display: none; }
+  html[lang="tr"] [data-tr] { display: revert; }
+  @media (max-width: 640px) { nav a { display: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="brand" href="#"><img src="https://raw.githubusercontent.com/canersin/Lapse/main/assets/icon.png" alt="">LAPSE</a>
+    <nav>
+      <a href="#features"><span data-en>Features</span><span data-tr>Özellikler</span></a>
+      <a href="#screenshots"><span data-en>Screenshots</span><span data-tr>Ekran görüntüleri</span></a>
+      <a href="#download"><span data-en>Download</span><span data-tr>İndir</span></a>
+      <a href="https://github.com/canersin/Lapse">GitHub</a>
+      <button class="lang" id="lang" type="button">Türkçe</button>
+    </nav>
+  </header>
+
+  <div class="hero">
+    <h1 data-en>Your best moments, saved after they happen.</h1>
+    <h1 data-tr>En iyi anların, olduktan sonra kaydedilir.</h1>
+    <p data-en>Lapse keeps the last minutes of your game in the background. Press one key and they become a clip, sorted by game, ready to trim and share. Free and open source, for Linux and Windows.</p>
+    <p data-tr>Lapse oyununun son dakikalarını arka planda tutar. Tek tuşa bas, klip olsun: oyuna göre ayrılmış, kırpmaya ve paylaşmaya hazır. Ücretsiz ve açık kaynak, Linux ve Windows için.</p>
+    <div class="buttons">
+      <a class="btn primary" href="#download"><span data-en>Download</span><span data-tr>İndir</span></a>
+      <a class="btn ghost" href="https://github.com/canersin/Lapse"><span data-en>Source code</span><span data-tr>Kaynak kodu</span></a>
+    </div>
+    <div class="small" data-en>No account, no ads, no upload unless you share.</div>
+    <div class="small" data-tr>Hesap yok, reklam yok; sen paylaşmadıkça hiçbir şey yüklenmez.</div>
+    <div class="shot"><img src="site/home.png" alt="Lapse home screen"></div>
+  </div>
+</div>
+
+<section id="features">
+  <div class="wrap">
+    <h2><span data-en>What it does</span><span data-tr>Neler yapar</span></h2>
+    <div class="grid">
+      <div class="card"><h3 data-en>Replay buffer</h3><h3 data-tr>Replay buffer</h3>
+        <p data-en>Keeps from a few seconds up to an hour, in RAM or on disk. Encoded on your graphics card, so games barely notice.</p>
+        <p data-tr>Birkaç saniyeden bir saate kadar, RAM'de ya da diskte. Ekran kartında kodlanır, oyun neredeyse fark etmez.</p></div>
+      <div class="card"><h3 data-en>Clips sorted by game</h3><h3 data-tr>Oyuna göre klipler</h3>
+        <p data-en>Steam and other games are recognised; each gets its own folder, icon and cover.</p>
+        <p data-tr>Steam ve diğer oyunlar tanınır; her birinin kendi klasörü, simgesi ve kapağı olur.</p></div>
+      <div class="card"><h3 data-en>Clip editor</h3><h3 data-tr>Klip düzenleyici</h3>
+        <p data-en>Trim, cut out parts, slow motion, text, stickers, blur, fades and a volume for each sound.</p>
+        <p data-tr>Kırp, parça çıkar, ağır çekim, yazı, çıkartma, bulanıklaştırma, geçişler ve her ses için ayrı seviye.</p></div>
+      <div class="card"><h3 data-en>Ready for Discord and TikTok</h3><h3 data-tr>Discord ve TikTok'a hazır</h3>
+        <p data-en>One click exports under 10 MB for Discord, or as a vertical 9:16 video with a blurred fill.</p>
+        <p data-tr>Tek tıkla Discord için 10 MB altı ya da bulanık dolgulu dikey 9:16 video.</p></div>
+      <div class="card"><h3 data-en>Share a link</h3><h3 data-tr>Link paylaş</h3>
+        <p data-en>Copy the clip to paste in a chat, or get a link through catbox.moe, Streamable or your own uploader.</p>
+        <p data-tr>Klibi sohbete yapıştırmak için kopyala ya da catbox.moe, Streamable veya kendi yükleyicinle link al.</p></div>
+      <div class="card"><h3 data-en>Separate sounds</h3><h3 data-tr>Ayrı sesler</h3>
+        <p data-en>Game, voice chat, music and microphone on their own tracks, so you can turn one down later.</p>
+        <p data-tr>Oyun, sesli sohbet, müzik ve mikrofon ayrı kanallarda; sonradan birini kısabilirsin.</p></div>
+      <div class="card"><h3 data-en>Automatic clips</h3><h3 data-tr>Otomatik klipler</h3>
+        <p data-en>Kills and big moments in Counter-Strike 2, Dota 2 and League of Legends are saved for you.</p>
+        <p data-tr>Counter-Strike 2, Dota 2 ve League of Legends'ta öldürmeler ve büyük anlar kendiliğinden kaydedilir.</p></div>
+      <div class="card"><h3 data-en>Works where you play</h3><h3 data-tr>Oynadığın yerde çalışır</h3>
+        <p data-en>Wayland and X11, AMD, Intel and NVIDIA, Steam Deck, dual GPU laptops, and Windows 10 and 11.</p>
+        <p data-tr>Wayland ve X11, AMD, Intel ve NVIDIA, Steam Deck, çift ekran kartlı dizüstüler, Windows 10 ve 11.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="screenshots">
+  <div class="wrap">
+    <h2><span data-en>See it</span><span data-tr>Görüntüler</span></h2>
+    <div class="gallery">
+      <figure><img src="site/editor.png" alt="" loading="lazy"><figcaption><span data-en>Trim and edit a clip</span><span data-tr>Klibi kırp ve düzenle</span></figcaption></figure>
+      <figure><img src="site/library.png" alt="" loading="lazy"><figcaption><span data-en>Every clip, sorted by game</span><span data-tr>Bütün klipler, oyuna göre</span></figcaption></figure>
+      <figure><img src="site/settings.png" alt="" loading="lazy"><figcaption><span data-en>Simple settings, more if you want them</span><span data-tr>Basit ayarlar, istersen daha fazlası</span></figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section id="download">
+  <div class="wrap">
+    <h2><span data-en>Download</span><span data-tr>İndir</span></h2>
+    <div class="dl">
+      <div class="card"><h3>Windows 10 / 11</h3>
+        <p data-en>Download the installer and run it.</p>
+        <p data-tr>Kurulum dosyasını indir ve çalıştır.</p>
+        <div class="buttons" style="justify-content:flex-start;margin-top:14px"><a class="btn primary" id="win-dl" href="https://github.com/canersin/Lapse/releases/latest"><span data-en>Download for Windows</span><span data-tr>Windows için indir</span></a></div>
+        <div class="small" id="win-ver"></div></div>
+      <div class="card"><h3>Arch Linux (AUR)</h3>
+        <p data-en>Ready-made package, updated with your system:</p>
+        <p data-tr>Hazır paket, sistemle birlikte güncellenir:</p>
+        <pre>yay -S lapse-bin</pre></div>
+      <div class="card"><h3>Debian, Ubuntu, Fedora, other Linux</h3>
+        <p data-en>.deb, .rpm, AppImage, Flatpak and more are on the release page. The guide says which one to pick.</p>
+        <p data-tr>.deb, .rpm, AppImage, Flatpak ve daha fazlası sürüm sayfasında. Rehber hangisini seçeceğini söyler.</p>
+        <div class="buttons" style="justify-content:flex-start;margin-top:14px"><a class="btn ghost" href="https://github.com/canersin/Lapse#installation"><span data-en>Install guide</span><span data-tr>Kurulum rehberi</span></a></div></div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span data-en>Lapse is free software under the GNU GPL v3. Icons: Material Symbols (Apache 2.0).</span>
+    <span data-tr>Lapse, GNU GPL v3 altında ücretsiz bir yazılımdır. Simgeler: Material Symbols (Apache 2.0).</span>
+    · <a href="https://github.com/canersin/Lapse/issues"><span data-en>Report a problem</span><span data-tr>Sorun bildir</span></a>
+  </div>
+</footer>
+
+<script>
+  const root = document.documentElement, btn = document.getElementById('lang');
+  function setLang(l) { root.lang = l; btn.textContent = l === 'tr' ? 'English' : 'Türkçe'; localStorage.setItem('lang', l); }
+  setLang(localStorage.getItem('lang') || (navigator.language.startsWith('tr') ? 'tr' : 'en'));
+  btn.onclick = () => setLang(root.lang === 'tr' ? 'en' : 'tr');
+  // The Windows button downloads the installer of the latest release straight from GitHub;
+  // if GitHub can't be asked, it stays a link to the release page.
+  fetch('https://api.github.com/repos/canersin/Lapse/releases/latest')
+    .then(r => r.ok ? r.json() : Promise.reject())
+    .then(rel => {
+      const exe = (rel.assets || []).find(a => /-setup\.exe$/.test(a.name));
+      if (!exe) return;
+      document.getElementById('win-dl').href = exe.browser_download_url;
+      document.getElementById('win-ver').textContent = rel.tag_name + ' · ' + (exe.size / 1048576).toFixed(0) + ' MB';
+    })
+    .catch(() => {});
+</script>
+</body>
+</html>
