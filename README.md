@@ -324,7 +324,7 @@ questions.
 
 - Needs Windows 10 or 11 and a graphics card with a hardware video encoder (NVIDIA, AMD or Intel). H.264 always works; HEVC and AV1 are offered when the card supports them.
 - The exe is not signed yet, so SmartScreen may warn about an unknown publisher. Click **More info** > **Run anyway**.
-- On Windows 10, Windows draws a yellow border around the screen while Lapse records. It is not in your clips, and Lapse can't turn it off there; Windows 11 doesn't show it.
+- No yellow border around the screen while recording. Windows 11 lets Lapse turn it off; on Windows 10 Lapse copies the screen with Desktop Duplication, which has none. Where that can't be used (on some laptops the screen is wired to the other graphics card), Windows 10 still shows the border; it is never in your clips.
 - Separate app tracks need Windows 10 version 2004 or newer. On older builds the whole output device is recorded.
 - Not on Windows: microphone noise suppression and [Dual GPU recording](#dual-gpu-recording).
 

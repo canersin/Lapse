@@ -319,7 +319,7 @@ yaptığında Lapse'in açılmasını ayarlayabilir ve kendi ffmpeg kopyasıyla 
 
 - Windows 10 veya 11 ve donanımsal video kodlayıcısı olan bir ekran kartı gerekir (NVIDIA, AMD veya Intel). H.264 her zaman çalışır; HEVC ve AV1 kart destekliyorsa sunulur.
 - Exe henüz imzalı değil, o yüzden SmartScreen tanınmayan bir yayıncı diye uyarı verebilir. **More info** > **Run anyway** diye tıkla.
-- Windows 10'da Windows, Lapse kaydederken ekranın etrafına sarı bir çerçeve çizer. Bu kliplerine girmez ama Lapse orada kapatabilmiyor; Windows 11'de görünmüyor.
+- Kayıt sırasında ekranın etrafında sarı çerçeve çıkmaz. Windows 11'de Lapse çerçeveyi kapatır; Windows 10'da ekranı çerçeve çizmeyen Masaüstü Çoğaltma (Desktop Duplication) yöntemiyle alır. Bu yöntemin kullanılamadığı yerlerde (bazı dizüstülerde ekran öbür ekran kartına bağlıdır) Windows 10 çerçeveyi yine gösterir; çerçeve hiçbir zaman klibe girmez.
 - Ayrı uygulama takibi için Windows 10 sürüm 2004 veya daha yeni gerekir. Daha eski sürümlerde tüm çıkış cihazı kaydedilir.
 - Windows'ta olmayan özellikler: mikrofon gürültüsü bastırma ve [Çift GPU ile Kayıt](#çift-gpu-ile-kayıt).
 

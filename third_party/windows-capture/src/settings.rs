@@ -174,6 +174,12 @@ impl<Flags, T: TryIntoCaptureItemWithType> Settings<Flags, T> {
         self.cursor_capture_settings
     }
 
+    /// Lapse: the flags, for a capture started another way (Desktop Duplication).
+    #[must_use]
+    pub fn into_flags(self) -> Flags {
+        self.flags
+    }
+
     /// Returns the draw border settings.
     ///
     /// # Returns

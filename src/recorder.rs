@@ -1998,7 +1998,7 @@ mod windows {
         CaptureHandler, EncoderConfig, SaveRequest, ScreenshotRequest, SessionMode, SharedCaptureState,
     };
     use crate::recorder_windows::segment::get_buffer_dir;
-    use windows_capture::capture::{CaptureControl, GraphicsCaptureApiHandler};
+    use windows_capture::capture::CaptureControl;
     use windows_capture::settings::{
         ColorFormat, CursorCaptureSettings, DirtyRegionSettings, SecondaryWindowSettings, Settings,
     };
@@ -2341,7 +2341,7 @@ mod windows {
                 flags,
             );
 
-            let control = match CaptureHandler::start_free_threaded(settings) {
+            let control = match crate::recorder_windows::capture::start_capture(settings) {
                 Ok(c) => c,
                 Err(e) => {
                     let err = format!("Failed to start screen capture: {e:?}");
@@ -2477,7 +2477,7 @@ mod windows {
                 flags,
             );
 
-            let control = match CaptureHandler::start_free_threaded(settings) {
+            let control = match crate::recorder_windows::capture::start_capture(settings) {
                 Ok(c) => c,
                 Err(e) => {
                     let err = format!("Failed to start continuous screen capture: {e:?}");

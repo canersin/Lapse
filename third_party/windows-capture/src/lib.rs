@@ -153,6 +153,8 @@ pub use windows::Graphics::Capture::GraphicsCaptureItem as WindowsCaptureGraphic
 
 /// Contains the main capture functionality, including the `WindowsCaptureHandler` trait and related types.
 pub mod capture;
+/// Desktop Duplication capture (no yellow border on Windows 10).
+pub mod duplication;
 /// Internal module for Direct3D 11 related functionality.
 mod d3d11;
 /// Contains the encoder functionality for encoding captured frames.

@@ -2239,7 +2239,15 @@ pub fn take_one_shot_screenshot(
         ColorFormat::Bgra8,
         path.clone(),
     );
-    let res = ShotHandler::start(settings);
+    // Desktop Duplication on Windows 10, so the yellow border doesn't flash.
+    let hmonitor = settings.item().as_raw_hmonitor() as isize;
+    let res: std::result::Result<(), String> = if !border_removable() && windows_capture::duplication::available(hmonitor) {
+        windows_capture::duplication::start_free_threaded::<ShotHandler>(hmonitor, settings.into_flags())
+            .map_err(|e| format!("{e:?}"))
+            .and_then(|control| control.wait().map_err(|e| format!("{e:?}")))
+    } else {
+        ShotHandler::start(settings).map_err(|e| format!("{e:?}"))
+    };
     match res {
         Ok(_) => {
             eprintln!("Screenshot: {}", path.display());
@@ -2280,6 +2288,25 @@ pub fn update_interval_setting(fps: u32) -> MinimumUpdateIntervalSettings {
     } else {
         MinimumUpdateIntervalSettings::Default
     }
+}
+
+/// Starts the screen capture. Where Windows can't hide the yellow capture border
+/// (Windows 10), the screen is copied with Desktop Duplication instead, which has none;
+/// the normal capture is the fallback when that can't be used.
+#[cfg(windows)]
+pub fn start_capture(
+    settings: Settings<CaptureFlags, Monitor>,
+) -> std::result::Result<
+    windows_capture::capture::CaptureControl<CaptureHandler, Box<dyn std::error::Error + Send + Sync>>,
+    windows_capture::capture::GraphicsCaptureApiError<Box<dyn std::error::Error + Send + Sync>>,
+> {
+    let hmonitor = settings.item().as_raw_hmonitor() as isize;
+    if !border_removable() && windows_capture::duplication::available(hmonitor) {
+        eprintln!("Capturing with Desktop Duplication (no yellow border)");
+        let _ = std::io::stderr().flush();
+        return windows_capture::duplication::start_free_threaded::<CaptureHandler>(hmonitor, settings.into_flags());
+    }
+    CaptureHandler::start_free_threaded(settings)
 }
 
 /// Determines the border draw setting by requesting borderless access once on Windows 11.
