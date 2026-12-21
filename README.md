@@ -1,6 +1,6 @@
 # Lapse
 
-**English** | [Türkçe](README.tr.md)
+**English** | [Türkçe](README.tr.md) | Website: <https://canersin.github.io/Lapse/>
 
 A replay recorder and clip editor for games on Linux and Windows, written in Rust.
 
