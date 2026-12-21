@@ -22,12 +22,10 @@ fn fail(msg: impl std::fmt::Display) -> anyhow::Result<bool> {
 /// Newest clips first: path, size, time, length and thumbnail.
 pub fn clips_json(limit: usize) -> anyhow::Result<bool> {
     let cfg = Config::load()?;
-    let mut entries: Vec<(PathBuf, std::fs::Metadata)> = std::fs::read_dir(&cfg.save_path)
-        .map(|d| d.filter_map(|e| e.ok()).map(|e| e.path()).collect::<Vec<_>>())
-        .unwrap_or_default()
+    // Clips are sorted into a folder per game, so look inside those too.
+    let mut entries: Vec<(PathBuf, std::fs::Metadata)> = crate::clip_index::list_videos(&cfg.save_path)
         .into_iter()
-        .filter(|p| p.extension().is_some_and(|x| x == "mp4"))
-        .filter_map(|p| p.metadata().ok().map(|m| (p, m)))
+        .filter_map(|(p, _, _)| p.metadata().ok().map(|m| (p, m)))
         .collect();
     let modified = |m: &std::fs::Metadata| {
         m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0)

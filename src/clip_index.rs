@@ -320,7 +320,8 @@ fn publish(shared: &Arc<Mutex<Shared>>, clips: Vec<ClipMetadata>) {
     }
 }
 
-fn list_videos(save_path: &Path) -> Vec<(PathBuf, u64, SystemTime)> {
+/// Every video under `save_path`, game folders included: (path, size, modified).
+pub fn list_videos(save_path: &Path) -> Vec<(PathBuf, u64, SystemTime)> {
     fn walk(dir: &Path, depth: usize, out: &mut Vec<(PathBuf, u64, SystemTime)>) {
         let Ok(entries) = std::fs::read_dir(dir) else { return };
         for entry in entries.flatten() {

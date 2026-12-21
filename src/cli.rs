@@ -444,11 +444,7 @@ fn handle_clips() -> anyhow::Result<bool> {
         return Ok(true);
     }
 
-    let mut entries: Vec<PathBuf> = std::fs::read_dir(path)?
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| p.extension().map(|x| x == "mp4").unwrap_or(false))
-        .collect();
+    let mut entries: Vec<PathBuf> = crate::clip_index::list_videos(path).into_iter().map(|(p, _, _)| p).collect();
 
     entries.sort_by_key(|p| {
         p.metadata()
