@@ -275,6 +275,19 @@ flatpak run io.github.canersin.Lapse
 
 gpu-screen-recorder is included in the Flatpak, and ffmpeg comes with its runtime.
 
+Installed this way (`--user`), Lapse records through screen sharing and asks you
+to pick a screen once. To record the screen directly, without the dialog, install
+it for the whole system and allow it once (asks for your password):
+
+```bash
+sudo flatpak install --system ./Lapse-<version>-x86_64.flatpak
+mkdir -p ~/.local/share/gpu-screen-recorder
+sudo /var/lib/flatpak/app/io.github.canersin.Lapse/current/active/files/bin/kms-server-proxy setup-gsr-ui $HOME
+```
+
+Steam's Gaming Mode on handhelds that don't run SteamOS (Legion Go or ROG Ally
+with CachyOS or Bazzite) doesn't record correctly yet; Desktop Mode works.
+
 Up to 2.2.1 the Flatpak was called `com.canersin.Lapse`. To move your settings and
 remove the old one:
 

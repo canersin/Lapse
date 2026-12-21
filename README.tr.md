@@ -273,6 +273,19 @@ flatpak run io.github.canersin.Lapse
 
 gpu-screen-recorder Flatpak'in içinde geliyor, ffmpeg de runtime ile birlikte.
 
+Bu şekilde (`--user`) kurulunca Lapse ekran paylaşımıyla kaydeder ve bir kez
+ekran seçmeni ister. Ekranı pencere çıkmadan doğrudan kaydetmek için bütün
+sisteme kur ve bir kez izin ver (şifreni sorar):
+
+```bash
+sudo flatpak install --system ./Lapse-<version>-x86_64.flatpak
+mkdir -p ~/.local/share/gpu-screen-recorder
+sudo /var/lib/flatpak/app/io.github.canersin.Lapse/current/active/files/bin/kms-server-proxy setup-gsr-ui $HOME
+```
+
+SteamOS dışındaki el konsollarında (CachyOS ya da Bazzite kurulu Legion Go, ROG
+Ally) Steam'in oyun modunda kayıt henüz düzgün çalışmıyor; masaüstü modu çalışır.
+
 2.2.1'e kadar Flatpak'in adı `com.canersin.Lapse` idi. Ayarlarını taşımak ve
 eskisini kaldırmak için:
 
