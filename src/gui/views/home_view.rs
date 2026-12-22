@@ -8,7 +8,7 @@ use crate::gui::i18n::t;
 use std::time::{Duration, Instant};
 
 use crate::config::Config;
-use crate::gui::components::button::{m3_filled_button_sized, m3_outlined_button};
+use crate::gui::components::button::{m3_danger_button_sized, m3_filled_button_sized, m3_outlined_button};
 use crate::gui::components::card::{m3_card, m3_game_capsule};
 use crate::gui::components::chip::m3_badge;
 use crate::gui::components::icon::{draw_vector_icon, m3_vector_icon, IconKind};
@@ -220,7 +220,13 @@ pub(super) fn status_hero(ui: &mut egui::Ui, h: &mut Home<'_>) {
 
                     ui.add_space(12.0);
                     ui.horizontal_wrapped(|ui| {
-                        if is_recording {
+                        if is_continuous {
+                            // A full recording has no replay to save: the one button stops it
+                            // (and the replay buffer comes back if it was on before).
+                            if m3_danger_button_sized(ui, theme, t("Stop Recording"), Vec2::new(190.0, 38.0)).clicked() {
+                                on_command(ipc::Command::Stop);
+                            }
+                        } else if is_recording {
                             if m3_filled_button_sized(ui, theme, t("Save Instant Replay"), Vec2::new(190.0, 38.0)).clicked() {
                                 on_command(ipc::Command::SaveReplay);
                             }

@@ -20,6 +20,7 @@ pub fn render_nav_rail(
     active_tab: &mut NavigationTab,
     replay_hotkey_str: &str,
     is_recording: bool,
+    is_continuous: bool,
     is_installed: bool,
     waiting_for_game: bool,
     clip_count: usize,
@@ -197,7 +198,7 @@ pub fn render_nav_rail(
             }
 
             if compact {
-                render_compact_controls(ui, theme, replay_hotkey_str, is_recording, is_installed, waiting_for_game, &mut on_command);
+                render_compact_controls(ui, theme, replay_hotkey_str, is_recording, is_continuous, is_installed, waiting_for_game, &mut on_command);
                 return;
             }
 
@@ -354,6 +355,14 @@ pub fn render_nav_rail(
                     }
                     ui.add_space(8.0);
                     live_pill(ui, theme, t("STANDBY"), theme.outline, false);
+                } else if is_continuous {
+                    // A full recording has nothing to save early; stopping brings the
+                    // replay buffer back if it was on.
+                    if m3_danger_button_sized(ui, theme, t("Stop Recording"), Vec2::new(btn_w, 34.0)).clicked() {
+                        on_command(ipc::Command::Stop);
+                    }
+                    ui.add_space(8.0);
+                    live_pill(ui, theme, t("RECORDING"), theme.error, true);
                 } else {
                     if m3_danger_button_sized(ui, theme, t("Stop Engine"), Vec2::new(btn_w, 34.0)).clicked() {
                         on_command(ipc::Command::Stop);
@@ -469,6 +478,7 @@ fn render_compact_controls(
     theme: &MonetTheme,
     replay_hotkey_str: &str,
     is_recording: bool,
+    is_continuous: bool,
     is_installed: bool,
     waiting_for_game: bool,
     on_command: &mut impl FnMut(ipc::Command),
@@ -496,10 +506,13 @@ fn render_compact_controls(
             }
         } else {
             if round_icon_button(ui, None, theme.error, theme.on_error)
-                .on_hover_text(t("Stop Engine"))
+                .on_hover_text(if is_continuous { t("Stop Recording") } else { t("Stop Engine") })
                 .clicked()
             {
                 on_command(ipc::Command::Stop);
+            }
+            if is_continuous {
+                return;
             }
             ui.add_space(8.0);
             let save_label = format!("{} ({})", t("Save Replay"), replay_hotkey_str);
@@ -541,6 +554,7 @@ pub fn render_nav_bar(
     active_tab: &mut NavigationTab,
     replay_hotkey_str: &str,
     is_recording: bool,
+    is_continuous: bool,
     is_installed: bool,
     waiting_for_game: bool,
     clip_count: usize,
@@ -625,6 +639,10 @@ pub fn render_nav_bar(
                     } else if !is_recording {
                         if m3_filled_button_sized(ui, theme, t("Start Engine"), Vec2::new(130.0, 36.0)).clicked() {
                             on_command(ipc::Command::StartReplay);
+                        }
+                    } else if is_continuous {
+                        if m3_danger_button_sized(ui, theme, t("Stop Recording"), Vec2::new(130.0, 36.0)).clicked() {
+                            on_command(ipc::Command::Stop);
                         }
                     } else {
                         let save_label = format!("{} ({})", t("Save"), replay_hotkey_str);

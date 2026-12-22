@@ -442,7 +442,7 @@ fn handle_command(
             Err(_) => Response::Error("Lock failed".into()),
         },
         Command::Stop => match recorder.lock() {
-            Ok(mut rec) => result(rec.stop()),
+            Ok(mut rec) => result(rec.stop_by_user()),
             Err(_) => Response::Error("Lock failed".into()),
         },
         Command::ReloadConfig => {

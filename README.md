@@ -386,7 +386,7 @@ the same. Lapse remembers the width.
 | Shortcut | Action |
 |---|---|
 | `F10` | Save the replay buffer as a clip |
-| `F9` | Start or stop a manual recording |
+| `F9` | Start or stop a manual recording. Stopping it turns the replay buffer back on if it was running |
 | `Shift+F10` | Save only the last 30 seconds (length can be changed) |
 | `Ctrl+F10` | Take a screenshot (PNG) of the recorded monitor |
 | `Shift+F9` | Mark this moment; the mark shows on the timeline of the saved clip |

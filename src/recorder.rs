@@ -116,6 +116,9 @@ pub struct Recorder {
     warnings: Vec<String>,
     current_record_path: Option<PathBuf>,
     record_started: Option<SystemTime>,
+    /// The replay buffer was running when a full recording started: stopping the
+    /// recording turns it back on, so the save shortcut keeps working.
+    back_to_replay: bool,
     /// Game seen by the last `on_game_tick`.
     current_game: Option<String>,
     /// Last game detected and when, so a clip saved after alt-tabbing keeps its name.
@@ -791,6 +794,7 @@ impl Recorder {
             warnings: Vec::new(),
             current_record_path: None,
             record_started: None,
+            back_to_replay: false,
             current_game: None,
             last_game: None,
             profile: None,
@@ -1266,9 +1270,11 @@ impl Recorder {
     }
 
     pub fn start_recording(&mut self) -> Result<()> {
+        let was_replay = self.mode == RecordingMode::Replay || self.desired == RecordingMode::Replay;
         if self.process.is_some() {
             self.stop_process()?;
         }
+        self.back_to_replay = was_replay;
 
         self.desired = RecordingMode::Continuous;
         self.last_error = None;
@@ -1384,6 +1390,17 @@ impl Recorder {
         self.desired = RecordingMode::None;
         self.next_restart = None;
         self.stop_process()
+    }
+
+    /// The user's Stop: a full recording started from the replay buffer goes back to the
+    /// buffer, so the save shortcut keeps working; anything else stops.
+    pub fn stop_by_user(&mut self) -> Result<()> {
+        let resume = self.mode == RecordingMode::Continuous && std::mem::take(&mut self.back_to_replay);
+        self.stop()?;
+        if resume {
+            self.start_replay()?;
+        }
+        Ok(())
     }
 
     fn schedule_restart(&mut self) {
@@ -2146,6 +2163,8 @@ mod windows {
         profile: Option<GameProfile>,
         current_record_path: Option<PathBuf>,
         record_started: Option<SystemTime>,
+        /// See the Linux recorder's field.
+        back_to_replay: bool,
         restarts: u32,
         next_restart: Option<Instant>,
     }
@@ -2176,6 +2195,7 @@ mod windows {
                 profile: None,
                 current_record_path: None,
                 record_started: None,
+                back_to_replay: false,
                 restarts: 0,
                 next_restart: None,
             }
@@ -2434,9 +2454,12 @@ mod windows {
         }
 
         pub fn start_recording(&mut self) -> Result<()> {
+            let was_replay = self.mode == RecordingMode::Replay || self.desired == RecordingMode::Replay;
+            self.back_to_replay = false;
             if self.capture_control.is_some() {
                 self.stop()?;
             }
+            self.back_to_replay = was_replay;
 
             self.desired = RecordingMode::Continuous;
             self.last_error = None;
@@ -2640,6 +2663,16 @@ mod windows {
                 }
             }
 
+            Ok(())
+        }
+
+        /// See the Linux recorder's `stop_by_user`.
+        pub fn stop_by_user(&mut self) -> Result<()> {
+            let resume = self.mode == RecordingMode::Continuous && std::mem::take(&mut self.back_to_replay);
+            self.stop()?;
+            if resume {
+                self.start_replay()?;
+            }
             Ok(())
         }
 

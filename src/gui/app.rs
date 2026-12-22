@@ -539,6 +539,7 @@ impl eframe::App for LapseApp {
         let mut sidebar_toggled = false;
         let side = if self.config.beta_ui { self.config.sidebar_side } else { crate::config::SidebarSide::Left };
         let is_recording = self.last_status.as_ref().map(|s| s.recording).unwrap_or(false);
+        let is_continuous = self.last_status.as_ref().is_some_and(|s| s.mode == "Continuous");
         let is_installed = if cfg!(windows) { true } else { self.last_status.as_ref().map(|s| s.is_installed).unwrap_or(true) };
         let waiting_for_game = self.last_status.as_ref().map(|s| s.waiting_for_game).unwrap_or(false);
         // The floating menu sits on the page background with room around it.
@@ -564,6 +565,7 @@ impl eframe::App for LapseApp {
                         &mut self.state.active_tab,
                         &replay_hk_str,
                         is_recording,
+                        is_continuous,
                         is_installed,
                         waiting_for_game,
                         self.cached_clips.len(),
@@ -593,6 +595,7 @@ impl eframe::App for LapseApp {
                     let theme = self.theme;
                     let status = self.last_status.as_ref();
                     let is_recording = status.map(|s| s.recording).unwrap_or(false);
+                    let is_continuous = status.is_some_and(|s| s.mode == "Continuous");
                     let is_installed = if cfg!(windows) { true } else { status.map(|s| s.is_installed).unwrap_or(true) };
                     let waiting_for_game = status.map(|s| s.waiting_for_game).unwrap_or(false);
                     sidebar_toggled = render_nav_rail(
@@ -601,6 +604,7 @@ impl eframe::App for LapseApp {
                         &mut self.state.active_tab,
                         &replay_hk_str,
                         is_recording,
+                        is_continuous,
                         is_installed,
                         waiting_for_game,
                         self.cached_clips.len(),

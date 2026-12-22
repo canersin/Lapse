@@ -374,7 +374,7 @@ Kenar çubuğunun sağ kenarını sürükleyerek daha geniş ya da daha dar yapa
 | Kısayol | İşlem |
 |---|---|
 | `F10` | Replay arabelleğini klip olarak kaydeder |
-| `F9` | Manuel kaydı başlatır veya durdurur |
+| `F9` | Manuel kaydı başlatır veya durdurur. Durunca, açıksa replay arabelleği yeniden açılır |
 | `Shift+F10` | Sadece son 30 saniyeyi kaydeder (uzunluk değiştirilebilir) |
 | `Ctrl+F10` | Kaydedilen ekranın ekran görüntüsünü alır (PNG) |
 | `Shift+F9` | Bu anı işaretler; işaret, kaydedilen klipte zaman çizelgesinde görünür |
