@@ -230,13 +230,15 @@ pub fn render_nav_rail(
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     let row_width = ui.available_width() - 4.0;
+                    // Every row is 30 high with 2 between, the `step` of the game rows below.
+                    ui.spacing_mut().item_spacing.y = 0.0;
 
                     let is_all_selected = selected_game_filter.is_none();
                     let (rect, resp) = ui.allocate_exact_size(Vec2::new(row_width, 30.0), egui::Sense::click());
                     let (bg, fg) = playlist_colors(ui, theme, &resp, is_all_selected, (theme.surface_container_high, theme.on_surface));
                     ui.painter().rect_filled(rect, M3Shapes::FULL, bg);
-                    ui.painter().circle_filled(egui::pos2(rect.min.x + 14.0, rect.center().y), 3.5, theme.primary);
-                    ui.painter().text(egui::pos2(rect.min.x + 26.0, rect.center().y), Align2::LEFT_CENTER, t("All Replays"), FontId::proportional(12.0), fg);
+                    draw_vector_icon(ui.painter(), egui::pos2(rect.min.x + 14.0, rect.center().y), 16.0, IconKind::Library, theme.primary);
+                    ui.painter().text(egui::pos2(rect.min.x + 30.0, rect.center().y), Align2::LEFT_CENTER, t("All Replays"), FontId::proportional(12.0), fg);
                     ui.painter().text(egui::pos2(rect.max.x - 12.0, rect.center().y), Align2::RIGHT_CENTER, clip_count.to_string(), FontId::proportional(10.5), theme.outline);
                     if resp.clicked() {
                         *selected_game_filter = None;
@@ -250,8 +252,8 @@ pub fn render_nav_rail(
                     let (rect, resp) = ui.allocate_exact_size(Vec2::new(row_width, 30.0), egui::Sense::click());
                     let (bg, fg) = playlist_colors(ui, theme, &resp, is_fav_selected, (theme.surface_container_highest, theme.primary));
                     ui.painter().rect_filled(rect, M3Shapes::FULL, bg);
-                    draw_vector_icon(ui.painter(), egui::pos2(rect.min.x + 14.0, rect.center().y), 11.0, IconKind::StarFilled, theme.primary);
-                    ui.painter().text(egui::pos2(rect.min.x + 26.0, rect.center().y), Align2::LEFT_CENTER, t("Favorites"), FontId::proportional(12.0), fg);
+                    draw_vector_icon(ui.painter(), egui::pos2(rect.min.x + 14.0, rect.center().y), 16.0, IconKind::StarFilled, theme.primary);
+                    ui.painter().text(egui::pos2(rect.min.x + 30.0, rect.center().y), Align2::LEFT_CENTER, t("Favorites"), FontId::proportional(12.0), fg);
                     ui.painter().text(egui::pos2(rect.max.x - 12.0, rect.center().y), Align2::RIGHT_CENTER, favorite_count.to_string(), FontId::proportional(10.5), theme.outline);
                     if resp.clicked() {
                         *selected_game_filter = Some(crate::favorites::FILTER.to_string());
