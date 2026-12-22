@@ -400,6 +400,13 @@ Sway, Hyprland, niri, river ve benzeri masaüstleri kısayolları uygulamalara i
 
 Masaüstünün kendi yapılandırma dosyasında tuşları Lapse komutlarına da bağlayabilirsin; örnekler için [Komut satırı](#komut-satırı) bölümüne bak.
 
+### Pencere tuşları
+
+| Kısayol | İşlem |
+|---|---|
+| `Ctrl` ile `+` / `-` ya da `Ctrl` ile fare tekerleği | Penceredeki her şeyi büyütür veya küçültür |
+| `Ctrl+0` | %100'e döner |
+
 ### Klip düzenleyici tuşları
 
 | Tuş | İşlem |
@@ -518,7 +525,7 @@ Ayarların iki görünümü var. **Basit** çoğu kişinin ihtiyacı olanları g
 ### Kısayollar
 
 - [Klavye kısayolları](#klavye-kısayolları) altında listelenen kayıt kısayolları ve **Son saniyeleri kaydet**'in kullandığı süre.
-- **Klip klasörü**: kliplerin kaydedildiği yer. Varsayılan: `~/Videos/Lapse`.
+- **Klip klasörü**: kliplerin kaydedildiği yer; her oyunun kendi klasörü olur, oyun açık değilken kaydedilenler Desktop klasörüne gider. Varsayılan: `~/Videos/Lapse`.
 - **Oyun kumandası**: açma/kapama ve hangi tuş kombinasyonunun kaydedeceği.
 - **Kısayol sistemi**: **Otomatik**, mümkünse Wayland portalını, değilse X11'i kullanır. Kısayollar çalışmazsa birini zorla.
 - **Klavyeyi doğrudan oku**: kısayolları hiç iletmeyen masaüstleri için ([Sway, Hyprland ve diğer Wayland masaüstlerinde kısayollar](#sway-hyprland-ve-diğer-wayland-masaüstlerinde-kısayollar) bölümüne bak).

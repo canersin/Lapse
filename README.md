@@ -436,6 +436,13 @@ window) or Lapse itself is in front.
 You can also bind keys in the desktop's own config to Lapse commands; see
 [Command line](#command-line) for examples.
 
+### Window keys
+
+| Shortcut | Action |
+|---|---|
+| `Ctrl` and `+` / `-`, or `Ctrl` and the mouse wheel | Make everything in the window larger or smaller |
+| `Ctrl+0` | Back to 100% |
+
 ### Clip editor keys
 
 | Key | Action |
@@ -561,7 +568,7 @@ and applied by themselves a moment after you stop.
 ### Hotkeys
 
 - The recording shortcuts listed under [Keyboard shortcuts](#keyboard-shortcuts), and the length used by **Save the last seconds**.
-- **Clips folder**: where clips are saved. Default: `~/Videos/Lapse`.
+- **Clips folder**: where clips are saved, in a folder per game and one named Desktop for clips saved with no game open. Default: `~/Videos/Lapse`.
 - **Gamepad**: on/off and which button combination saves.
 - **Shortcut system**: **Auto** uses the Wayland portal when available and X11 otherwise. Force one of them if shortcuts do not work.
 - **Read the keyboard directly**: for desktops that never pass shortcuts on (see [Shortcuts on Sway, Hyprland and other Wayland desktops](#shortcuts-on-sway-hyprland-and-other-wayland-desktops)).
