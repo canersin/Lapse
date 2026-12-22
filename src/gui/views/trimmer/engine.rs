@@ -98,6 +98,11 @@ fn decode_candidates() -> Vec<DecodeBackend> {
     CANDIDATES.get_or_init(probe_decode_candidates).clone()
 }
 
+/// Finds the decoders ahead of time, so the first clip opened doesn't wait for it.
+pub fn warm_up() {
+    decode_candidates();
+}
+
 fn probe_decode_candidates() -> Vec<DecodeBackend> {
     #[cfg(windows)]
     {

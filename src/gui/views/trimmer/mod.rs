@@ -19,7 +19,7 @@ pub mod timeline;
 
 pub use fullscreen::render_fullscreen;
 
-pub use engine::{format_file_size, PlayerState};
+pub use engine::{format_file_size, warm_up, PlayerState};
 
 use eframe::egui::{self, Color32, Key, Margin, Pos2, Rect, Response, RichText, Sense, Stroke, Vec2};
 use std::time::Duration;

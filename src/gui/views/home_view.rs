@@ -277,7 +277,8 @@ pub(super) fn problems_section(ui: &mut egui::Ui, h: &mut Home<'_>) {
         notice_banner(ui, theme, egui::Color32::from_rgb(240, 180, 60), IconKind::Warning, &err, false);
     }
 
-    if !cfg!(windows) && config.dual_gpu {
+    // Empty while the cards are still being looked up, right after the window opens.
+    if !cfg!(windows) && config.dual_gpu && !gpus.is_empty() {
         ui.add_space(10.0);
         render_dual_gpu_strip(ui, theme, config, gpus, status);
     }

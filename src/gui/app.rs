@@ -27,6 +27,40 @@ use super::views::settings_view::{render_settings, SettingsHardwareContext};
 /// ~144 frames a second at most.
 const MIN_FRAME_TIME: Duration = Duration::from_micros(6900);
 
+/// One of the hardware lists, as the lookup threads deliver them.
+enum Hardware {
+    Audio(Vec<AudioDevice>, Vec<AudioDevice>),
+    Monitors(Vec<MonitorDevice>),
+    Gpus(Vec<GpuDevice>),
+}
+
+/// Looks up audio devices, monitors and graphics cards without holding up the window:
+/// each runs another program, and listing the cards wakes one that is asleep, which
+/// alone can take over a second.
+fn find_hardware(ctx: &egui::Context) -> mpsc::Receiver<Hardware> {
+    let (tx, rx) = mpsc::channel();
+    let lookups: [fn() -> Hardware; 3] = [
+        || {
+            let (outputs, inputs) = get_audio_devices();
+            Hardware::Audio(outputs, inputs)
+        },
+        || Hardware::Monitors(get_monitors()),
+        || Hardware::Gpus(get_gpus()),
+    ];
+    for lookup in lookups {
+        let (tx, ctx) = (tx.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(lookup());
+            // Dropped first, so the frame asked for here sees that the last one is done.
+            drop(tx);
+            ctx.request_repaint();
+        });
+    }
+    // The clip editor asks for the cards too; have its answer ready before a clip is opened.
+    std::thread::spawn(crate::gui::views::trimmer::warm_up);
+    rx
+}
+
 pub struct LapseApp {
     pub config: Config,
     pub theme: MonetTheme,
@@ -37,6 +71,8 @@ pub struct LapseApp {
     pub available_inputs: Vec<AudioDevice>,
     pub available_monitors: Vec<MonitorDevice>,
     pub available_gpus: Vec<GpuDevice>,
+    /// The lists above still being looked up; None once they are all in.
+    hardware_rx: Option<mpsc::Receiver<Hardware>>,
 
     pub cached_clips: Vec<ClipMetadata>,
     pub last_clip_refresh: Instant,
@@ -155,9 +191,7 @@ impl LapseApp {
         let theme = MonetTheme::with_custom(palette_kind, &config.theme_custom_color);
         apply_theme(&cc.egui_ctx, &theme);
 
-        let (outputs, inputs) = get_audio_devices();
-        let monitors = get_monitors();
-        let gpus = get_gpus();
+        let hardware_rx = Some(find_hardware(&cc.egui_ctx));
 
         let shared_status = Arc::new(Mutex::new(None));
         let sender = spawn_ipc_worker(Arc::clone(&shared_status), cc.egui_ctx.clone());
@@ -172,10 +206,11 @@ impl LapseApp {
             theme,
             palette_kind,
             state,
-            available_outputs: outputs,
-            available_inputs: inputs,
-            available_monitors: monitors,
-            available_gpus: gpus,
+            available_outputs: Vec::new(),
+            available_inputs: Vec::new(),
+            available_monitors: Vec::new(),
+            available_gpus: Vec::new(),
+            hardware_rx,
             cached_clips: Vec::new(),
             last_clip_refresh: Instant::now().checked_sub(Duration::from_secs(10)).unwrap(),
             last_status: None,
@@ -275,6 +310,21 @@ impl LapseApp {
         }
     }
 
+    /// Takes in the hardware lists as their lookups finish.
+    fn take_hardware(&mut self) {
+        let Some(rx) = &self.hardware_rx else { return };
+        loop {
+            match rx.try_recv() {
+                Ok(Hardware::Audio(outputs, inputs)) => (self.available_outputs, self.available_inputs) = (outputs, inputs),
+                Ok(Hardware::Monitors(monitors)) => self.available_monitors = monitors,
+                Ok(Hardware::Gpus(gpus)) => self.available_gpus = gpus,
+                Err(mpsc::TryRecvError::Empty) => return,
+                Err(mpsc::TryRecvError::Disconnected) => break,
+            }
+        }
+        self.hardware_rx = None;
+    }
+
     /// The mouse's side buttons: back (M4) goes to the page before, forward (M5) returns.
     /// In the clip editor, back leaves the editor instead (see the trimmer header).
     fn mouse_navigation(&mut self, ctx: &egui::Context) {
@@ -354,6 +404,7 @@ impl eframe::App for LapseApp {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.take_hardware();
         self.mouse_navigation(ctx);
         crate::gui::zoom::handle(ctx, &mut self.config);
         crate::gui::components::motion::set_wobbly(self.config.wobbly_motion);
@@ -823,7 +874,7 @@ impl eframe::App for LapseApp {
                             );
                         }
                         NavigationTab::Settings => {
-                            if self.available_monitors.is_empty() {
+                            if self.available_monitors.is_empty() && self.hardware_rx.is_none() {
                                 self.available_monitors = get_monitors();
                             }
                             let hardware = SettingsHardwareContext {
