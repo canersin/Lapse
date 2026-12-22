@@ -54,13 +54,26 @@ pub fn clamp_resolution_to_monitor(
 
 /// The game a clip saved now belongs to: the one detected now, or else the last one seen
 /// within the replay length (the player alt-tabbed out, or the game's window lost focus).
-fn game_for_save(config: &Config, last_game: &Option<(String, std::time::Instant)>) -> Option<String> {
-    crate::hardware::game_detector::detect_current_game(&config.games).map(|g| g.name).or_else(|| {
-        last_game
-            .as_ref()
-            .filter(|(_, seen)| seen.elapsed().as_secs() <= config.replay_seconds as u64)
-            .map(|(name, _)| name.clone())
-    })
+/// With no game at all it goes to the Desktop playlist.
+fn game_for_save(config: &Config, last_game: &Option<(String, std::time::Instant)>) -> String {
+    crate::hardware::game_detector::detect_current_game(&config.games)
+        .map(|g| g.name)
+        .or_else(|| recent_game(last_game, config.replay_seconds as u64))
+        .unwrap_or_else(|| crate::clip_index::DESKTOP.to_string())
+}
+
+fn recent_game(last_game: &Option<(String, std::time::Instant)>, within_secs: u64) -> Option<String> {
+    last_game.as_ref().filter(|(_, seen)| seen.elapsed().as_secs() <= within_secs).map(|(name, _)| name.clone())
+}
+
+/// A new file for a full recording that starts now, in its game's (or Desktop's) folder.
+fn recording_file(config: &Config) -> std::path::PathBuf {
+    let game = crate::hardware::game_detector::detect_current_game(&config.games)
+        .map_or_else(|| crate::clip_index::DESKTOP.to_string(), |g| g.name);
+    let dir = config.save_path.join(&game);
+    let _ = std::fs::create_dir_all(&dir);
+    let rest = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S.mp4").to_string();
+    crate::clip_index::free_path(dir.join(crate::clip_index::game_file_name(&game, &rest)))
 }
 
 #[cfg(target_os = "linux")]
@@ -1312,17 +1325,7 @@ impl Recorder {
         let mut cmd = self.build_command(&target_monitor);
 
         let _ = std::fs::create_dir_all(&self.config.save_path);
-        let detected = crate::hardware::game_detector::detect_current_game(&self.config.games);
-        let save_target = if let Some(game) = detected {
-            let game_dir = self.config.save_path.join(&game.name);
-            let _ = std::fs::create_dir_all(&game_dir);
-            let rest = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S.mp4").to_string();
-            let name = crate::clip_index::game_file_name(&game.name, &rest);
-            crate::clip_index::free_path(game_dir.join(name))
-        } else {
-            let timestamp = chrono::Local::now().format("%Y%m%d_%H%M%S");
-            self.config.save_path.join(format!("record_{}.mp4", timestamp))
-        };
+        let save_target = recording_file(&self.config);
         cmd.arg("-o").arg(&save_target);
         // The track names are known now; keep them before the recording ends, so a
         // recording that is cut off (the PC shuts down, Lapse is closed) still has them.
@@ -1669,7 +1672,7 @@ impl Recorder {
         }
         let pid = self.process.as_ref().map(|c| c.id()).unwrap_or(0);
 
-        let game = game.or_else(|| game_for_save(&self.config, &self.last_game));
+        let game = Some(game.unwrap_or_else(|| game_for_save(&self.config, &self.last_game)));
         if let Ok(mut g) = self.shared.pending_game.lock() {
             *g = game;
         }
@@ -1838,6 +1841,15 @@ mod tests {
     }
 
     #[test]
+    fn a_game_closed_long_ago_does_not_claim_the_clip() {
+        let seen = Some(("Deadlock".to_string(), Instant::now()));
+        assert_eq!(recent_game(&seen, 300).as_deref(), Some("Deadlock"));
+        let long_ago = Instant::now().checked_sub(Duration::from_secs(301)).map(|t| ("Deadlock".to_string(), t));
+        assert_eq!(recent_game(&long_ago, 300), None);
+        assert_eq!(recent_game(&None, 300), None);
+    }
+
+    #[test]
     fn saved_replay_is_named_after_the_game() {
         let dir = std::env::temp_dir().join(format!("lapse_named_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1856,6 +1868,7 @@ mod tests {
         // Never over an older clip.
         assert_eq!(save(Some("Roblox"), None), "Roblox/Roblox_2026-11-25_00-12-01_2.mp4");
         assert_eq!(save(Some("Deadlock"), Some("3K")), "Deadlock/Deadlock_2026-11-25_00-12-01_3K.mp4");
+        assert_eq!(save(Some(crate::clip_index::DESKTOP), None), "Desktop/Desktop_2026-11-25_00-12-01.mp4");
         assert_eq!(save(None, None), "Replay_2026-11-25_00-12-01.mp4");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2541,17 +2554,7 @@ mod windows {
             };
 
             let _ = std::fs::create_dir_all(&self.config.save_path);
-            let detected = crate::hardware::game_detector::detect_current_game(&self.config.games);
-            let save_target = if let Some(ref game) = detected {
-                let game_dir = self.config.save_path.join(&game.name);
-                let _ = std::fs::create_dir_all(&game_dir);
-                let rest = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S.mp4").to_string();
-                let name = crate::clip_index::game_file_name(&game.name, &rest);
-                crate::clip_index::free_path(game_dir.join(name))
-            } else {
-                let timestamp = chrono::Local::now().format("%Y%m%d_%H%M%S");
-                self.config.save_path.join(format!("record_{}.mp4", timestamp))
-            };
+            let save_target = recording_file(&self.config);
             self.current_record_path = Some(save_target.clone());
             self.record_started = Some(SystemTime::now());
 
@@ -2772,7 +2775,7 @@ mod windows {
             if self.mode != RecordingMode::Replay || !self.is_running() {
                 anyhow::bail!("Replay buffer is not running");
             }
-            let game = game_for_save(&self.config, &self.last_game);
+            let game = Some(game_for_save(&self.config, &self.last_game));
             let (tx, rx) = std::sync::mpsc::sync_channel(1);
             let req = SaveRequest {
                 requested_seconds: self.config.replay_seconds,
@@ -2816,7 +2819,7 @@ mod windows {
             if self.mode != RecordingMode::Replay || !self.is_running() {
                 anyhow::bail!("Replay buffer is not running");
             }
-            let game = game.or_else(|| game_for_save(&self.config, &self.last_game));
+            let game = Some(game.unwrap_or_else(|| game_for_save(&self.config, &self.last_game)));
             let (tx, rx) = std::sync::mpsc::sync_channel(1);
             let req = SaveRequest {
                 requested_seconds: seconds,

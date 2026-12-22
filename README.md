@@ -54,7 +54,7 @@ Windows Graphics Capture and encodes on the graphics card itself; see
 - **Exports**: lossless cut, exact cut, Discord (under 10 MB), vertical 9:16 (cropped or on a blurred fill), GIF and MP3.
 - **Sharing** through a public link (Cloudflare tunnel), an upload link (catbox.moe or your own ShareX uploader), a Discord webhook or Streamable. Large clips are shrunk to fit first.
 - **Discord status**: "Counter-Strike 2 with Lapse" with the game's cover on your profile.
-- **Library** with cards that slide into place when the window changes size, game playlists you can drag into your own order, search, favourites, notes and tags, rename, merging several clips into one, and an optional storage limit.
+- **Library** with cards that slide into place when the window changes size, game playlists you can drag into your own order (clips saved with no game open go to **Desktop**), search, favourites, notes and tags, rename, merging several clips into one, and an optional storage limit.
 - **Audio sync** correction for setups where sound and picture drift apart.
 - **Dual GPU recording**: play on one graphics card and encode on the other.
 - **Self-healing recorder**: if gpu-screen-recorder crashes (driver reset, monitor unplugged), Lapse starts it again. A switched-off monitor is waited for, and if direct capture can't start (no password for it, as on Steam Deck) Lapse records through screen sharing instead.

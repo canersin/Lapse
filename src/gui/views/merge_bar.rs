@@ -196,8 +196,10 @@ pub fn render_bar(ui: &mut egui::Ui, theme: &MonetTheme, clips: &[ClipMetadata],
                         let mut games: Vec<String> = clips.iter().map(|c| c.game_tag.clone()).collect();
                         games.sort();
                         games.dedup();
-                        if !games.iter().any(|g| g == "Gameplay") {
-                            games.insert(0, "Gameplay".to_string());
+                        for own in [crate::clip_index::DESKTOP, crate::clip_index::GAMEPLAY] {
+                            if !games.iter().any(|g| g == own) {
+                                games.insert(0, own.to_string());
+                            }
                         }
 
                         let mut chosen_game = None;
@@ -415,7 +417,7 @@ fn start_merge(clips: &[ClipMetadata]) {
 }
 
 fn move_clips(save_path: &std::path::Path, selected: &[PathBuf], target_game: &str) {
-    let dest_dir = if target_game == "Gameplay" {
+    let dest_dir = if target_game == crate::clip_index::GAMEPLAY {
         save_path.to_path_buf()
     } else {
         save_path.join(target_game)

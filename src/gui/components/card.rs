@@ -125,7 +125,6 @@ pub fn m3_status_card(
 pub fn m3_game_capsule(
     ui: &mut egui::Ui,
     theme: &MonetTheme,
-    icon: IconKind,
     game_name: &str,
     clip_count: usize,
     is_selected: bool,
@@ -156,7 +155,7 @@ pub fn m3_game_capsule(
 
     let icon_center = egui::pos2(rect.min.x + 24.0, rect.center().y);
     if paint_game_icon(ui, egui::Rect::from_center_size(icon_center, Vec2::splat(30.0)), game_name) {
-    } else if let Some(cover) = crate::hardware::steam::cover_for_name(game_name) {
+    } else if let Some(cover) = crate::clip_index::is_game(game_name).then(|| crate::hardware::steam::cover_for_name(game_name)).flatten() {
         // Steam header art, cropped to a rounded square.
         let cover_rect = egui::Rect::from_center_size(icon_center, Vec2::splat(32.0));
         egui::Image::new(format!("file://{}", cover.display()))
@@ -167,7 +166,7 @@ pub fn m3_game_capsule(
     ui.painter().circle_filled(icon_center, 15.0, accent);
     let lum = 0.299 * (accent.r() as f32) + 0.587 * (accent.g() as f32) + 0.114 * (accent.b() as f32);
     let icon_fg = if lum > 140.0 { Color32::from_rgb(18, 16, 24) } else { Color32::WHITE };
-    draw_vector_icon(ui.painter(), icon_center, 14.0, icon, icon_fg);
+    draw_vector_icon(ui.painter(), icon_center, 14.0, playlist_icon(game_name), icon_fg);
     }
 
     let text_x = rect.min.x + 48.0;
@@ -188,6 +187,11 @@ pub fn m3_game_capsule(
     );
 
     resp
+}
+
+/// The icon of a playlist without a picture of its own.
+pub fn playlist_icon(playlist: &str) -> IconKind {
+    if playlist == crate::clip_index::DESKTOP { IconKind::Desktop } else { IconKind::Gamepad }
 }
 
 /// Draws the game's icon in `rect` (rounded), once it has been downloaded. False when

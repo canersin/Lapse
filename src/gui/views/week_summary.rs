@@ -36,7 +36,7 @@ pub fn summarize(clips: &[ClipMetadata], now: SystemTime) -> Option<WeekSummary>
 
     let mut games: Vec<(String, usize)> = Vec::new();
     for c in &week {
-        if c.game_tag.is_empty() || c.game_tag == "Gameplay" {
+        if !crate::clip_index::is_game(&c.game_tag) {
             continue;
         }
         match games.iter_mut().find(|(g, _)| *g == c.game_tag) {

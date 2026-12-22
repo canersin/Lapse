@@ -45,8 +45,7 @@ fn file_stem(game: &str) -> String {
 /// the download in the background; ask again on a later frame.
 pub fn icon_for(game: &str) -> Option<PathBuf> {
     let stem = file_stem(game);
-    // "Gameplay": clips that belong to no game.
-    if stem.is_empty() || stem == "gameplay" {
+    if stem.is_empty() || !crate::clip_index::is_game(game) {
         return None;
     }
     let dir = cache_dir()?;

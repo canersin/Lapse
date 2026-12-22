@@ -404,6 +404,9 @@ fn paint_game_row(ui: &egui::Ui, theme: &MonetTheme, rect: egui::Rect, game: &st
     let icon_rect = egui::Rect::from_center_size(egui::pos2(rect.min.x + 14.0, rect.center().y), Vec2::splat(18.0));
     let text_x = if crate::gui::components::card::paint_game_icon(ui, icon_rect, game) {
         30.0
+    } else if !crate::clip_index::is_game(game) {
+        draw_vector_icon(painter, icon_rect.center(), 16.0, crate::gui::components::card::playlist_icon(game), theme.primary);
+        30.0
     } else {
         painter.circle_filled(icon_rect.center(), 3.5, dot_color);
         26.0

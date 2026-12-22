@@ -513,7 +513,7 @@ pub(super) fn games_section(ui: &mut egui::Ui, h: &mut Home<'_>) {
             ui.spacing_mut().item_spacing = Vec2::new(10.0, 10.0);
             for game in &game_list {
                 let count = clips.iter().filter(|c| c.game_tag == *game).count();
-                if m3_game_capsule(ui, theme, IconKind::Gamepad, game, count, false, None).clicked() {
+                if m3_game_capsule(ui, theme, game, count, false, None).clicked() {
                     *selected_game_filter = Some(game.clone());
                     *active_tab = NavigationTab::Library;
                 }

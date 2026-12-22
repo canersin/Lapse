@@ -92,6 +92,16 @@ impl ClipIndex {
     }
 }
 
+/// The playlist of clips lying directly in the clip folder.
+pub const GAMEPLAY: &str = "Gameplay";
+/// The playlist, and folder, of clips saved while no game was open.
+pub const DESKTOP: &str = "Desktop";
+
+/// Whether a playlist is a game, not one of Lapse's own two.
+pub fn is_game(playlist: &str) -> bool {
+    !playlist.is_empty() && playlist != GAMEPLAY && playlist != DESKTOP
+}
+
 /// Formats a clip filename with the game name prefix and sanitized characters.
 pub fn game_file_name(game: &str, rest: &str) -> String {
     let cleaned: String = game
@@ -115,7 +125,7 @@ pub fn game_file_name(game: &str, rest: &str) -> String {
         cut = &cut[..end];
     }
     let cut = cut.trim_matches(|c: char| c == '.' || c == ' ');
-    let stem = if cut.is_empty() { "Gameplay" } else { cut };
+    let stem = if cut.is_empty() { GAMEPLAY } else { cut };
     format!("{}_{}", stem, rest)
 }
 
@@ -364,7 +374,7 @@ fn build(save_path: &Path, files: &[(PathBuf, u64, SystemTime)], cache: &ProbeCa
                 .and_then(|rel| rel.parent())
                 .map(|p| p.to_string_lossy().to_string())
                 .filter(|p| !p.is_empty())
-                .unwrap_or_else(|| "Gameplay".to_string());
+                .unwrap_or_else(|| GAMEPLAY.to_string());
             let duration_secs = cache
                 .entries
                 .get(&*path.to_string_lossy())
@@ -400,6 +410,8 @@ mod tests {
         assert!(average_kbps(std::iter::empty()).is_none());
         assert!(is_recording("Replay_2026-11-15_22-31-57.mp4"));
         assert!(!is_recording("clip_trimmed.mp4"));
+        assert!(is_recording("Desktop_2026-11-15_22-31-57.mp4"));
+        assert!(is_game("Deadlock") && !is_game(DESKTOP) && !is_game(GAMEPLAY));
     }
 
     #[test]

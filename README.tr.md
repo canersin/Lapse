@@ -54,7 +54,7 @@ yakalar ve kendisi ekran kartında kodlar; ayrıntılar için
 - **Dışa aktarmalar**: kayıpsız kesim, kesin kesim, Discord (10 MB altı), dikey 9:16 (kırpılmış ya da bulanık doldurmali), GIF ve MP3.
 - Herkese açık link (Cloudflare tunnel), yükleme linki (catbox.moe veya kendi ShareX yükleyicin), Discord webhook'u veya Streamable üzerinden **paylaşım**. Büyük klipler önce boyut küçültülerek sığdırılır.
 - **Discord durumu**: profilinde oyunun kapağı ile "Counter-Strike 2 with Lapse".
-- Pencere boyutu değişince yerine kayan kartlar, sürükleyerek istediğin sıraya koyabileceğin oyun listeleri, arama, favoriler, notlar ve etiketler, yeniden adlandırma, birden çok klibi tek klipte birleştirme ve isteğe bağlı depolama sınırı olan **Kütüphane**.
+- Pencere boyutu değişince yerine kayan kartlar, sürükleyerek istediğin sıraya koyabileceğin oyun listeleri (oyun açık değilken kaydedilenler **Desktop** listesine gider), arama, favoriler, notlar ve etiketler, yeniden adlandırma, birden çok klibi tek klipte birleştirme ve isteğe bağlı depolama sınırı olan **Kütüphane**.
 - Ses ve görüntü zamanla ayrışan kurulumlar için **ses senkronu** düzeltmesi.
 - **Çift GPU ile Kayıt**: bir ekran kartında oyna, diğerinde kodla.
 - **Kendini onaran kaydedici**: gpu-screen-recorder çökerse (driver reset, monitör çıkarıldı) Lapse onu yeniden başlatır. Kapatılmış monitör beklenir, doğrudan yakalama başlatılamazsa (şifresi yoksa, Steam Deck'teki gibi) Lapse ekran paylaşımı üzerinden kaydeder.

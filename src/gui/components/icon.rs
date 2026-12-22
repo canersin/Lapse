@@ -23,6 +23,8 @@ pub enum IconKind {
     Folder,
     Trash,
     Gamepad,
+    /// A computer screen: clips saved with no game open.
+    Desktop,
     Bolt,
     Check,
     Close,
@@ -100,6 +102,7 @@ fn material_glyph(kind: IconKind) -> (char, bool) {
         IconKind::Folder => (0xe2c7, false),
         IconKind::Trash => (0xe92e, false),
         IconKind::Gamepad => (0xea28, false),
+        IconKind::Desktop => (0xe30c, false),
         IconKind::Bolt => (0xea0b, false),
         IconKind::Check => (0xe668, false),
         IconKind::Close => (0xe5cd, false),
