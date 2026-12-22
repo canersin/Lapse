@@ -119,16 +119,14 @@ pub fn clip_notes(ui: &mut egui::Ui, theme: &MonetTheme, clip: &ClipMetadata, sa
                 crate::notes::set_note(save_path, &clip.path, &note_text);
                 ui.data_mut(|d| d.remove::<bool>(edit_id));
             }
-            if ui
-                .add(
-                    egui::Label::new(
-                        RichText::new("✓").size(13.0).strong().color(theme.primary),
-                    )
-                    .sense(egui::Sense::click()),
-                )
-                .on_hover_text(t("Done"))
-                .clicked()
-            {
+            // "Done": closes the tag and note fields (the note is already saved).
+            let (done_rect, done) = ui.allocate_exact_size(Vec2::splat(22.0), egui::Sense::click());
+            let done = done.on_hover_text(t("Done"));
+            let fill = if done.hovered() { theme.primary } else { theme.primary_container };
+            let fg = if done.hovered() { theme.on_primary } else { theme.on_primary_container };
+            ui.painter().circle_filled(done_rect.center(), 11.0, fill);
+            crate::gui::components::icon::draw_vector_icon(ui.painter(), done_rect.center(), 14.0, crate::gui::components::icon::IconKind::Check, fg);
+            if done.clicked() {
                 crate::notes::set_note(save_path, &clip.path, &note_text);
                 ui.data_mut(|d| d.remove::<bool>(edit_id));
             }

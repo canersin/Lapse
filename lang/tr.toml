@@ -219,6 +219,9 @@ name = "Türkçe"
 "Checking..." = "Kontrol ediliyor..."
 "Up to date" = "Güncel"
 "Download" = "İndir"
+"Available" = "çıktı"
+"Current Release" = "Yüklü sürüm"
+"Installed build:" = "Kurulu sürüm:"
 
 # About
 "About Lapse" = "Lapse Hakkında"

@@ -235,17 +235,29 @@ pub fn render_library(
                     columns = 1;
                 }
 
-                egui::Grid::new("clips_m3_grid")
-                    .spacing(Vec2::splat(spacing))
-                    .min_col_width(item_width)
-                    .max_col_width(item_width)
-                    .show(ui, |ui| {
-                        for (idx, clip) in filtered_clips.iter().enumerate() {
-                            if idx > 0 && idx % columns == 0 {
-                                ui.end_row();
-                            }
-
-                            ui.allocate_ui(Vec2::new(item_width, 320.0), |ui| {
+                // Each card has its place in a grid and slides there (with the home page's
+                // wobble) when the window is resized or the list changes. Places are
+                // relative to the grid, so scrolling doesn't set the springs off.
+                let origin = ui.cursor().min;
+                let row_h_id = egui::Id::new("library_card_row_h");
+                let row_h: f32 = ui.data(|d| d.get_temp(row_h_id)).unwrap_or(330.0);
+                let mut tallest: f32 = 0.0;
+                for (idx, clip) in filtered_clips.iter().enumerate() {
+                    let (col, row) = ((idx % columns) as f32, (idx / columns) as f32);
+                    let target = egui::Rect::from_min_size(
+                        egui::pos2(col * (item_width + spacing), row * (row_h + spacing)),
+                        Vec2::new(item_width, row_h),
+                    );
+                    let rect = crate::gui::components::motion::slide_rect(ui.ctx(), egui::Id::new(("library_card", &clip.path)), target)
+                        .translate(origin.to_vec2());
+                    // Cards far outside the view are not drawn.
+                    if !ui.clip_rect().expand(row_h).intersects(rect) {
+                        continue;
+                    }
+                    let mut card_ui = ui.child_ui_with_id_source(rect, egui::Layout::top_down(egui::Align::Min), ("library_card", &clip.path));
+                    {
+                        let ui = &mut card_ui;
+                        {
                                 m3_card(ui, theme, |ui| {
                                     ui.set_width(item_width - 32.0);
                                     ui.vertical(|ui| {
@@ -302,9 +314,18 @@ pub fn render_library(
                                         super::clip_card::clip_card_actions(ui, theme, clip);
                                     });
                                 });
-                            });
                         }
-                    });
+                    }
+                    tallest = tallest.max(card_ui.min_rect().height());
+                }
+                // Every row is as tall as the tallest card seen (measured on the previous frame).
+                if tallest > 0.0 && (tallest - row_h).abs() > 0.5 {
+                    ui.data_mut(|d| d.insert_temp(row_h_id, tallest));
+                    ui.ctx().request_repaint();
+                }
+                let rows = filtered_clips.len().div_ceil(columns) as f32;
+                let grid_w = columns as f32 * (item_width + spacing) - spacing;
+                ui.allocate_rect(egui::Rect::from_min_size(origin, Vec2::new(grid_w, rows * (row_h + spacing))), egui::Sense::hover());
             });
 
         if let Some(p) = to_play {

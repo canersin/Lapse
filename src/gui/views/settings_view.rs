@@ -2873,8 +2873,8 @@ fn render_updates_tab(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut Config
             m3_setting_row(
                 ui,
                 theme,
-                "Current Release",
-                &format!("Installed build: v{}", env!("CARGO_PKG_VERSION")),
+                t("Current Release"),
+                &format!("{} v{}", t("Installed build:"), env!("CARGO_PKG_VERSION")),
                 |ui| {
                     ui.horizontal(|ui| {
                         if m3_outlined_button(ui, theme, t("Check Now")).clicked() {
@@ -2904,17 +2904,11 @@ fn render_updates_tab(ui: &mut egui::Ui, theme: &MonetTheme, config: &mut Config
                                     m3_badge(
                                         ui,
                                         theme,
-                                        &format!("v{} Available", version),
-                                        Some(theme.error),
+                                        &format!("v{} {}", version, t("Available")),
+                                        Some(theme.primary_container),
                                     );
-                                    if ui
-                                        .button(
-                                            RichText::new(t("Download"))
-                                                .size(11.0)
-                                                .color(theme.primary),
-                                        )
-                                        .clicked()
-                                    {
+                                    ui.add_space(6.0);
+                                    if crate::gui::components::button::m3_filled_button(ui, theme, t("Download")).clicked() {
                                         let _ = open::that(url);
                                     }
                                 }

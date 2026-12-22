@@ -54,7 +54,7 @@ yakalar ve kendisi ekran kartında kodlar; ayrıntılar için
 - **Dışa aktarmalar**: kayıpsız kesim, kesin kesim, Discord (10 MB altı), dikey 9:16 (kırpılmış ya da bulanık doldurmali), GIF ve MP3.
 - Herkese açık link (Cloudflare tunnel), yükleme linki (catbox.moe veya kendi ShareX yükleyicin), Discord webhook'u veya Streamable üzerinden **paylaşım**. Büyük klipler önce boyut küçültülerek sığdırılır.
 - **Discord durumu**: profilinde oyunun kapağı ile "Counter-Strike 2 with Lapse".
-- Sürükleyerek istediğin sıraya koyabileceğin oyun listeleri, arama, favoriler, notlar ve etiketler, yeniden adlandırma, birden çok klibi tek klipte birleştirme ve isteğe bağlı depolama sınırı olan **Kütüphane**.
+- Pencere boyutu değişince yerine kayan kartlar, sürükleyerek istediğin sıraya koyabileceğin oyun listeleri, arama, favoriler, notlar ve etiketler, yeniden adlandırma, birden çok klibi tek klipte birleştirme ve isteğe bağlı depolama sınırı olan **Kütüphane**.
 - Ses ve görüntü zamanla ayrışan kurulumlar için **ses senkronu** düzeltmesi.
 - **Çift GPU ile Kayıt**: bir ekran kartında oyna, diğerinde kodla.
 - **Kendini onaran kaydedici**: gpu-screen-recorder çökerse (driver reset, monitör çıkarıldı) Lapse onu yeniden başlatır. Kapatılmış monitör beklenir, doğrudan yakalama başlatılamazsa (şifresi yoksa, Steam Deck'teki gibi) Lapse ekran paylaşımı üzerinden kaydeder.
@@ -62,6 +62,7 @@ yakalar ve kendisi ekran kartında kodlar; ayrıntılar için
 - Pencereden veya `lapse report` ile **sorun bildirimleri**: sistem ayrıntıların ve güncel logların olan bir rapor dosyası, önceden doldurulmuş bir GitHub issue.
 - **Yeni arayüz (beta)**: yeniden düzenleyebildiğin, boş kalan yeri son kliplerin doldurduğu kart ana sayfası, panelleri sürükleyip taşıdığın bir klip düzenleyici ve pencerenin her kenarına koyabileceğin menü.
 - **Mini oynatıcı**: oynayan bir klip, düzenleyiciden çıktığında küçük olarak çalmaya devam eder. Pencerede istediğin yere sürükleyebilirsin; resim içinde resim düğmesi onu ayrı bir pencereye alır ve geri getirir.
+- Tarayıcıdaki gibi tüm pencereyi **yakınlaştırma**: Ctrl ile + / - / 0 ya da Ctrl ile fare tekerleği. Seviye bir an üstte görünür ve kalıcıdır.
 - İngilizce ve Türkçe arayüz, paletler, kendi tema rengin ya da duvar kâğıdını veya masaüstü vurgu rengini izleyen renkler.
 
 ## Ekran görüntüleri

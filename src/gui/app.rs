@@ -355,6 +355,7 @@ impl eframe::App for LapseApp {
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.mouse_navigation(ctx);
+        crate::gui::zoom::handle(ctx, &mut self.config);
         crate::gui::components::motion::set_wobbly(self.config.wobbly_motion);
         crate::gui::components::motion::set_wobble_amount(self.config.wobble_amount);
         // vsync is off, so every input event repaints at once: a 1000 Hz mouse while
@@ -889,6 +890,7 @@ impl eframe::App for LapseApp {
             }
         }
         crate::gui::views::trimmer::mini::show(ctx, &self.theme, &mut self.mini_player, self.config.mini_player);
+        crate::gui::zoom::show_level(ctx, &self.theme, &mut self.config);
         if crate::gui::views::trimmer::mini::take_open(ctx) && self.player_state.is_none() {
             self.player_state = self.mini_player.take();
         }

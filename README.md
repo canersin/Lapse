@@ -54,7 +54,7 @@ Windows Graphics Capture and encodes on the graphics card itself; see
 - **Exports**: lossless cut, exact cut, Discord (under 10 MB), vertical 9:16 (cropped or on a blurred fill), GIF and MP3.
 - **Sharing** through a public link (Cloudflare tunnel), an upload link (catbox.moe or your own ShareX uploader), a Discord webhook or Streamable. Large clips are shrunk to fit first.
 - **Discord status**: "Counter-Strike 2 with Lapse" with the game's cover on your profile.
-- **Library** with game playlists you can drag into your own order, search, favourites, notes and tags, rename, merging several clips into one, and an optional storage limit.
+- **Library** with cards that slide into place when the window changes size, game playlists you can drag into your own order, search, favourites, notes and tags, rename, merging several clips into one, and an optional storage limit.
 - **Audio sync** correction for setups where sound and picture drift apart.
 - **Dual GPU recording**: play on one graphics card and encode on the other.
 - **Self-healing recorder**: if gpu-screen-recorder crashes (driver reset, monitor unplugged), Lapse starts it again. A switched-off monitor is waited for, and if direct capture can't start (no password for it, as on Steam Deck) Lapse records through screen sharing instead.
@@ -62,6 +62,7 @@ Windows Graphics Capture and encodes on the graphics card itself; see
 - **Problem reports** from the window or `lapse report`: a report file with your system details and recent logs, and a prefilled GitHub issue.
 - **New interface (beta)**: a card home page you can rearrange, where recent clips fill the space left free, a clip editor made of panels you can drag around, and the menu on any edge of the window.
 - **Mini player**: a clip that is playing keeps playing small when you leave the editor. Drag it anywhere in the window; its picture-in-picture button moves it into a window of its own and back.
+- **Zoom** the whole window like a browser: Ctrl and + / - / 0, or Ctrl and the mouse wheel. The level shows at the top for a moment and is kept.
 - English and Turkish interface, palettes, your own theme color, or colors that follow your wallpaper or desktop accent.
 
 ## Screenshots

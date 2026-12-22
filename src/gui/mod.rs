@@ -9,6 +9,7 @@ pub mod library;
 pub mod platform;
 pub mod player;
 pub mod playlist_order;
+pub mod zoom;
 pub mod settings;
 pub mod single_instance;
 pub mod sidebar;

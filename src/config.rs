@@ -203,6 +203,9 @@ pub struct Config {
     pub sidebar_side: SidebarSide,
     /// A clip still playing when you leave the editor keeps playing small.
     pub mini_player: MiniPlayer,
+    /// The window's zoom, set with Ctrl and +/- or the mouse wheel (1.0 is 100%).
+    #[serde(default = "default_ui_zoom")]
+    pub ui_zoom: f32,
 }
 
 /// The edge of the window the menu sits on (new interface).
@@ -602,6 +605,7 @@ impl Default for Config {
             wobble_amount: 0.5,
             sidebar_side: SidebarSide::Left,
             mini_player: MiniPlayer::default(),
+            ui_zoom: 1.0,
         }
     }
 }
@@ -891,6 +895,10 @@ mod tests {
         clear_load_error();
         assert_eq!(load_error(), None);
     }
+}
+
+fn default_ui_zoom() -> f32 {
+    1.0
 }
 
 fn default_wobble_amount() -> f32 {

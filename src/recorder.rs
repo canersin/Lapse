@@ -602,6 +602,7 @@ pub fn restarts_buffer(old: &Config, new: &Config) -> bool {
         c.wobble_amount = d.wobble_amount;
         c.sidebar_side = d.sidebar_side;
         c.mini_player = d.mini_player;
+        c.ui_zoom = d.ui_zoom;
         c
     };
     recording_view(old) != recording_view(new)
