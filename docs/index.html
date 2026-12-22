@@ -39,7 +39,7 @@
   html { scroll-behavior: smooth; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, "Segoe UI", Roboto, sans-serif; }
   a { color: var(--accent); }
-  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+  .wrap { max-width: 1160px; margin: 0 auto; padding: 0 24px; }
   header { display: flex; align-items: center; justify-content: space-between; padding: 20px 0; }
   .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; letter-spacing: .04em; color: var(--text); text-decoration: none; }
   .brand img { width: 32px; height: 32px; border-radius: 8px; }
@@ -57,16 +57,16 @@
   .btn:hover { filter: brightness(1.1); }
   .small { color: var(--muted); font-size: 14px; margin-top: 14px; }
   .shot { margin: 40px auto 0; border-radius: 16px; border: 1px solid var(--line); overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
-  .shot img { display: block; width: 100%; }
+  .shot img { display: block; width: 100%; height: auto; }
   section { padding: 56px 0; }
   h2 { font-size: 30px; margin: 0 0 24px; text-align: center; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
   .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
   .card h3 { margin: 0 0 6px; font-size: 17px; }
   .card p { margin: 0; color: var(--muted); font-size: 15px; }
-  .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
+  .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 16px; }
   .gallery figure { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
-  .gallery img { display: block; width: 100%; }
+  .gallery img { display: block; width: 100%; height: auto; }
   .gallery figcaption { padding: 10px 14px; color: var(--muted); font-size: 14px; }
   .dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
   pre { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; overflow-x: auto; font-size: 14px; margin: 10px 0 0; }
@@ -101,7 +101,9 @@
     </div>
     <div class="small" data-en>No account, no ads, no upload unless you share. A Medal and ShadowPlay alternative for Linux.</div>
     <div class="small" data-tr>Hesap yok, reklam yok; sen paylaşmadıkça hiçbir şey yüklenmez. Linux için Medal ve ShadowPlay alternatifi.</div>
-    <div class="shot"><img src="site/home.png" alt="Lapse home screen"></div>
+    <div class="shot"><img src="site/home.png" width="1440" height="872" alt="Lapse's new interface: replay buffer, recent clips and game playlists on the home page"></div>
+    <div class="small" data-en>The new interface (beta). Turn it on under Settings &gt; Appearance &gt; New interface.</div>
+    <div class="small" data-tr>Yeni arayüz (beta). Ayarlar &gt; Görünüm &gt; Yeni arayüz altından açabilirsin.</div>
   </div>
 </div>
 
@@ -130,6 +132,12 @@
       <div class="card"><h3 data-en>Automatic clips</h3><h3 data-tr>Otomatik klipler</h3>
         <p data-en>Kills and big moments in Counter-Strike 2, Dota 2 and League of Legends are saved for you.</p>
         <p data-tr>Counter-Strike 2, Dota 2 ve League of Legends'ta öldürmeler ve büyük anlar kendiliğinden kaydedilir.</p></div>
+      <div class="card"><h3 data-en>Arrange it your way</h3><h3 data-tr>Kendine göre düzenle</h3>
+        <p data-en>In the new interface you move the home cards, the editor's panels and the menu where you want them, and zoom the window with Ctrl and the wheel.</p>
+        <p data-tr>Yeni arayüzde ana sayfa kartlarını, düzenleyicinin panellerini ve menüyü istediğin yere taşırsın; Ctrl ve tekerlekle pencereyi yakınlaştırırsın.</p></div>
+      <div class="card"><h3 data-en>Mini player</h3><h3 data-tr>Mini oynatıcı</h3>
+        <p data-en>Leave the editor and the clip keeps playing small. Drag it anywhere, or pop it out into its own window.</p>
+        <p data-tr>Düzenleyiciden çıkınca klip küçük olarak oynamaya devam eder. İstediğin yere sürükle ya da ayrı pencereye al.</p></div>
       <div class="card"><h3 data-en>Works where you play</h3><h3 data-tr>Oynadığın yerde çalışır</h3>
         <p data-en>Wayland and X11, AMD, Intel and NVIDIA, Steam Deck, dual GPU laptops, and Windows 10 and 11.</p>
         <p data-tr>Wayland ve X11, AMD, Intel ve NVIDIA, Steam Deck, çift ekran kartlı dizüstüler, Windows 10 ve 11.</p></div>
@@ -141,9 +149,9 @@
   <div class="wrap">
     <h2><span data-en>See it</span><span data-tr>Görüntüler</span></h2>
     <div class="gallery">
-      <figure><img src="site/editor.png" alt="" loading="lazy"><figcaption><span data-en>Trim and edit a clip</span><span data-tr>Klibi kırp ve düzenle</span></figcaption></figure>
-      <figure><img src="site/library.png" alt="" loading="lazy"><figcaption><span data-en>Every clip, sorted by game</span><span data-tr>Bütün klipler, oyuna göre</span></figcaption></figure>
-      <figure><img src="site/settings.png" alt="" loading="lazy"><figcaption><span data-en>Simple settings, more if you want them</span><span data-tr>Basit ayarlar, istersen daha fazlası</span></figcaption></figure>
+      <figure><img src="site/editor.png" width="1440" height="872" alt="Clip editor with movable panels" loading="lazy"><figcaption><span data-en>Trim and edit a clip, with panels you can move</span><span data-tr>Taşıyabildiğin panellerle klibi kırp ve düzenle</span></figcaption></figure>
+      <figure><img src="site/library.png" width="1440" height="872" alt="Clip library with playlists for each game" loading="lazy"><figcaption><span data-en>Every clip, sorted by game</span><span data-tr>Bütün klipler, oyuna göre</span></figcaption></figure>
+      <figure><img src="site/settings.png" width="1440" height="631" alt="Basic settings" loading="lazy"><figcaption><span data-en>Simple settings, more if you want them</span><span data-tr>Basit ayarlar, istersen daha fazlası</span></figcaption></figure>
     </div>
   </div>
 </section>
