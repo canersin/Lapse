@@ -53,13 +53,30 @@ pub fn display_name(key: &str) -> String {
 /// The audio stream name to record for an app the user picked by its program, flatpak id
 /// or display name; unknown names are used as written.
 pub fn resolve_key(entry: &str) -> String {
+    resolve_in(&identities(), entry)
+}
+
+/// `resolve_key` over a given set of identities. An entry that already is an audio stream
+/// name stays as it is. Several streams can come from one program (Discord's own and its
+/// "PipeWire ALSA [discord-phoenix]" one share the binary): the pick must not depend on
+/// the map's order, which changes on every load, or the name shown flips every frame.
+fn resolve_in(all: &HashMap<String, AppIdentity>, entry: &str) -> String {
+    if let Some(key) = all.keys().find(|k| k.eq_ignore_ascii_case(entry)) {
+        return key.clone();
+    }
     let matches = |id: &AppIdentity| {
         let last = id.desktop_id.rsplit('.').next().unwrap_or("");
         [id.name.as_str(), id.binary.as_str(), id.desktop_id.as_str(), last]
             .iter()
             .any(|v| !v.is_empty() && v.eq_ignore_ascii_case(entry))
     };
-    identities().into_iter().find(|(_, id)| matches(id)).map(|(k, _)| k).unwrap_or_else(|| entry.to_string())
+    // The shortest stream name, then alphabetical: the plain one over a wrapped one.
+    all.iter()
+        .filter(|(_, id)| matches(id))
+        .map(|(k, _)| k)
+        .min_by(|a, b| a.len().cmp(&b.len()).then_with(|| a.cmp(b)))
+        .cloned()
+        .unwrap_or_else(|| entry.to_string())
 }
 
 /// Identity of one PulseAudio/PipeWire client's properties.
@@ -181,6 +198,20 @@ mod tests {
         assert_eq!(known, vec!["vesktop", "mpv", "Helium"]);
         assert!(!merge(&mut known, &["Helium".to_string()]));
         assert_eq!(known[0], "Helium");
+    }
+
+    #[test]
+    fn resolve_is_stable_when_streams_share_a_program() {
+        let id = AppIdentity { binary: "discord-phoenix".into(), ..Default::default() };
+        let mut all = HashMap::new();
+        all.insert("PipeWire ALSA [discord-phoenix]".to_string(), id.clone());
+        all.insert("discord-phoenix".to_string(), id);
+        // A stream name stays itself; a program name picks the plain stream every time.
+        assert_eq!(resolve_in(&all, "PipeWire ALSA [discord-phoenix]"), "PipeWire ALSA [discord-phoenix]");
+        assert_eq!(resolve_in(&all, "DISCORD-PHOENIX"), "discord-phoenix");
+        all.remove("discord-phoenix");
+        assert_eq!(resolve_in(&all, "discord-phoenix"), "PipeWire ALSA [discord-phoenix]");
+        assert_eq!(resolve_in(&all, "unknown"), "unknown");
     }
 
     #[test]
