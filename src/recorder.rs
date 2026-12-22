@@ -1291,6 +1291,11 @@ impl Recorder {
             self.config.save_path.join(format!("record_{}.mp4", timestamp))
         };
         cmd.arg("-o").arg(&save_target);
+        // The track names are known now; keep them before the recording ends, so a
+        // recording that is cut off (the PC shuts down, Lapse is closed) still has them.
+        if let Ok(tracks) = self.shared.track_names.lock().map(|t| t.clone()) {
+            crate::tracks::save(&self.config.save_path, &save_target, &tracks);
+        }
         self.current_record_path = Some(save_target);
         self.record_started = Some(SystemTime::now());
 

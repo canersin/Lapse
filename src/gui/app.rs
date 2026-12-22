@@ -493,6 +493,7 @@ impl eframe::App for LapseApp {
                 game_counts.push((clip.game_tag.clone(), 1));
             }
         }
+        crate::gui::playlist_order::apply(&mut game_counts, |(g, _)| g);
 
         let save_path = &self.config.save_path;
         let favorite_count = self.cached_clips.iter().filter(|c| crate::favorites::is_favorite(save_path, &c.path)).count();

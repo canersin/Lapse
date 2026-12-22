@@ -67,6 +67,7 @@ pub fn render_library(
         }
     }
     game_counts.sort_by(|a, b| a.0.cmp(&b.0));
+    crate::gui::playlist_order::apply(&mut game_counts, |(g, _)| g);
 
     let favorite_count = clips.iter().filter(|c| crate::favorites::is_favorite(save_path, &c.path)).count();
     let favorites_label = format!("{} ({})", t("Favorites"), favorite_count);

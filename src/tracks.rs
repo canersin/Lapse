@@ -201,13 +201,9 @@ pub fn default_tracks_for_count(track_count: usize) -> Vec<String> {
         0 => Vec::new(),
         1 => vec![TRACK_GAME.into()],
         2 => vec![TRACK_GAME.into(), TRACK_MIC.into()],
-        _ => {
-            let mut list = vec![TRACK_GAME.into(), TRACK_CHAT.into(), TRACK_MIC.into()];
-            for i in 3..track_count {
-                list.push(format!("track_{}", i));
-            }
-            list
-        }
+        3 => vec![TRACK_GAME.into(), TRACK_CHAT.into(), TRACK_MIC.into()],
+        // More tracks than Lapse's old fixed three: which is which can't be guessed.
+        _ => (0..track_count).map(|i| format!("track_{}", i)).collect(),
     }
 }
 
@@ -235,6 +231,8 @@ pub fn track_label(name: &str) -> String {
             None => String::new(),
             Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
         }
+    } else if let Some(n) = name.strip_prefix("track_").and_then(|n| n.parse::<usize>().ok()) {
+        format!("{} {}", crate::gui::i18n::tr_any("Audio track"), n + 1)
     } else {
         crate::gui::i18n::tr_any(label_for_track(name)).to_string()
     }
@@ -325,6 +323,8 @@ mod tests {
         assert_eq!(track_label("app:spotify"), "Spotify");
         assert_eq!(track_label("app:"), "");
         assert_eq!(track_label("other"), "Audio track");
+        assert_eq!(track_label("track_3"), "Audio track 4");
+        assert_eq!(default_tracks_for_count(5), vec!["track_0", "track_1", "track_2", "track_3", "track_4"]);
     }
 
     #[test]

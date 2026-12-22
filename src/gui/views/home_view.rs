@@ -75,9 +75,10 @@ pub fn render_home(
         super::home_cards::show(ui, &mut h);
         return;
     }
-    egui::ScrollArea::vertical()
+    let scrolled = egui::ScrollArea::vertical()
         .auto_shrink([false; 2])
         .show(ui, |ui| {
+            let top = ui.cursor().top();
             status_section(ui, &mut h);
             ui.add_space(14.0);
             controls_section(ui, &mut h);
@@ -89,7 +90,39 @@ pub fn render_home(
             ui.add_space(20.0);
             games_section(ui, &mut h);
             ui.add_space(20.0);
+            ui.cursor().top() - top
         });
+    remember_spare_height(ui, &scrolled);
+}
+
+const SPARE_ID: &str = "home_spare_height";
+
+/// How much of the home page is left empty below everything (negative when it scrolls),
+/// so Recent Clips can grow into it on the next frame. The scroll area's content is the
+/// height the page used.
+pub(super) fn remember_spare_height(ui: &egui::Ui, scrolled: &egui::scroll_area::ScrollAreaOutput<f32>) {
+    let spare = scrolled.inner_rect.height() - scrolled.inner;
+    ui.data_mut(|d| d.insert_temp(egui::Id::new(SPARE_ID), spare));
+}
+
+/// Rows of recent clips: `base`, plus as many as fill the empty space under the page.
+fn fill_rows(ui: &egui::Ui, base: usize, columns: usize, clip_count: usize) -> usize {
+    let extra_id = egui::Id::new("home_recent_extra_rows");
+    let row_h: f32 = ui.data(|d| d.get_temp(egui::Id::new("home_recent_row_h"))).unwrap_or(0.0);
+    let spare: f32 = ui.data(|d| d.get_temp(egui::Id::new(SPARE_ID))).unwrap_or(0.0);
+    let mut extra: usize = ui.data(|d| d.get_temp(extra_id)).unwrap_or(0);
+    if row_h > 1.0 {
+        if spare >= row_h {
+            extra += (spare / row_h).floor() as usize;
+        } else if spare < 0.0 {
+            extra = extra.saturating_sub((-spare / row_h).ceil() as usize);
+        }
+    }
+    // No more rows than there are clips for.
+    let all_rows = clip_count.div_ceil(columns.max(1));
+    extra = extra.min(all_rows.saturating_sub(base));
+    ui.data_mut(|d| d.insert_temp(extra_id, extra));
+    base + extra
 }
 
 pub(super) fn status_section(ui: &mut egui::Ui, h: &mut Home<'_>) {
@@ -389,7 +422,8 @@ pub(super) fn recent_section(ui: &mut egui::Ui, h: &mut Home<'_>) {
     // whole pixels make each one a little wider than asked, and seven of them used to
     // spill over the card's edge into the next one.
     let card_outer_width = ((avail_w - grid_spacing * (columns as f32 - 1.0)) / columns as f32 - 3.0).clamp(160.0_f32.min(avail_w), 560.0);
-    let max_recent = if h.recent_rows > 0 { columns * h.recent_rows } else { (columns * 2).max(6) };
+    let base_rows = if h.recent_rows > 0 { h.recent_rows } else { 2.max(6usize.div_ceil(columns)) };
+    let max_recent = columns * fill_rows(ui, base_rows, columns, clips.len());
 
     let recent_clips: Vec<_> = clips.iter().take(max_recent).cloned().collect();
     if recent_clips.is_empty() {
@@ -406,7 +440,8 @@ pub(super) fn recent_section(ui: &mut egui::Ui, h: &mut Home<'_>) {
         let inner_w = card_outer_width - 20.0;
         let aspect_height = inner_w * 0.5625;
 
-        egui::Grid::new("home_recent_grid_v3")
+        let shown_rows = recent_clips.len().div_ceil(columns).max(1);
+        let grid = egui::Grid::new("home_recent_grid_v3")
             .spacing(Vec2::new(grid_spacing, grid_spacing))
             .min_col_width(card_outer_width)
             .max_col_width(card_outer_width)
@@ -446,6 +481,9 @@ pub(super) fn recent_section(ui: &mut egui::Ui, h: &mut Home<'_>) {
                     });
                 }
             });
+        // One row with the gap under it, for filling empty space.
+        let row_h = (grid.response.rect.height() + grid_spacing) / shown_rows as f32;
+        ui.data_mut(|d| d.insert_temp(egui::Id::new("home_recent_row_h"), row_h));
     }
 
 }
@@ -458,6 +496,7 @@ pub(super) fn games_section(ui: &mut egui::Ui, h: &mut Home<'_>) {
     let mut game_list: Vec<String> = clips.iter().map(|c| c.game_tag.clone()).collect();
     game_list.sort();
     game_list.dedup();
+    crate::gui::playlist_order::apply(&mut game_list, |g| g);
 
     if !game_list.is_empty() {
         ui.label(RichText::new(t("Game Playlists")).size(16.0).strong().color(theme.on_surface));

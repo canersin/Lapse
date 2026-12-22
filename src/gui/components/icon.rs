@@ -48,6 +48,10 @@ pub enum IconKind {
     Effects,
     /// Set the selection's start at the playhead.
     MarkIn,
+    /// Out of Lapse into a window of its own (Firefox's picture-in-picture button).
+    PopOut,
+    /// Back into Lapse's window.
+    PopIn,
     /// Set the selection's end at the playhead.
     MarkOut,
 }
@@ -121,6 +125,8 @@ fn material_glyph(kind: IconKind) -> (char, bool) {
         IconKind::Effects => (0xe663, false),
         IconKind::MarkIn => (0xec73, false),
         IconKind::MarkOut => (0xe31c, false),
+        IconKind::PopOut => (0xe911, false),
+        IconKind::PopIn => (0xf70d, false),
     };
     (char::from_u32(code).unwrap_or(' '), filled)
 }

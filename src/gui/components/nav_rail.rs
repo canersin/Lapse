@@ -260,11 +260,28 @@ pub fn render_nav_rail(
 
                     ui.add_space(2.0);
 
-                    for (game, count) in game_counts {
+                    // Game playlists can be dragged into a new order.
+                    let drag_id = egui::Id::new("playlist_drag");
+                    let dragging: Option<usize> = ui.data(|d| d.get_temp(drag_id)).filter(|i| *i < game_counts.len());
+                    let mut row_rects: Vec<egui::Rect> = Vec::with_capacity(game_counts.len());
+                    let mut drag_ended = false;
+                    for (index, (game, count)) in game_counts.iter().enumerate() {
                         let is_game_selected = selected_game_filter.as_ref() == Some(game);
-                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(row_width, 30.0), egui::Sense::click());
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(row_width, 30.0), egui::Sense::click_and_drag());
+                        row_rects.push(rect);
+                        if resp.drag_started() && game_counts.len() > 1 {
+                            ui.data_mut(|d| d.insert_temp(drag_id, index));
+                        }
+                        if resp.drag_released() {
+                            drag_ended = true;
+                        }
+                        // The dragged row stays in place, faded, while a line shows where it goes.
+                        let faded = dragging == Some(index);
+                        let painter = ui.painter().clone();
+                        let fade = |c: Color32| if faded { c.gamma_multiply(0.4) } else { c };
                         let (bg, fg) = playlist_colors(ui, theme, &resp, is_game_selected, (theme.surface_container_highest, theme.primary));
-                        ui.painter().rect_filled(rect, M3Shapes::FULL, bg);
+                        let (bg, fg) = (fade(bg), fade(fg));
+                        painter.rect_filled(rect, M3Shapes::FULL, bg);
 
                         let dot_color = match game.to_lowercase().as_str() {
                             g if g.contains("cs") || g.contains("counter") => Color32::from_rgb(225, 160, 85),
@@ -278,13 +295,13 @@ pub fn render_nav_rail(
                         let text_x = if crate::gui::components::card::paint_game_icon(ui, icon_rect, game) {
                             30.0
                         } else {
-                            ui.painter().circle_filled(icon_rect.center(), 3.5, dot_color);
+                            painter.circle_filled(icon_rect.center(), 3.5, fade(dot_color));
                             26.0
                         };
                         let display_name = elide(ui, game, FontId::proportional(12.0), row_width - text_x - 40.0);
-                        ui.painter().text(egui::pos2(rect.min.x + text_x, rect.center().y), Align2::LEFT_CENTER, &display_name, FontId::proportional(12.0), fg);
+                        painter.text(egui::pos2(rect.min.x + text_x, rect.center().y), Align2::LEFT_CENTER, &display_name, FontId::proportional(12.0), fg);
                         let resp = if display_name != *game { resp.on_hover_text(game) } else { resp };
-                        ui.painter().text(egui::pos2(rect.max.x - 12.0, rect.center().y), Align2::RIGHT_CENTER, count.to_string(), FontId::proportional(10.5), theme.outline);
+                        painter.text(egui::pos2(rect.max.x - 12.0, rect.center().y), Align2::RIGHT_CENTER, count.to_string(), FontId::proportional(10.5), fade(theme.outline));
 
                         if resp.clicked() {
                             *selected_game_filter = Some(game.clone());
@@ -293,6 +310,30 @@ pub fn render_nav_rail(
                         }
 
                         ui.add_space(2.0);
+                    }
+
+                    if let Some(from) = dragging {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                        // Where the row goes: before the first row whose middle is below the pointer.
+                        let pointer_y = ui.ctx().pointer_latest_pos().map(|p| p.y);
+                        let to = pointer_y.map(|y| row_rects.iter().filter(|r| r.center().y < y).count()).unwrap_or(from);
+                        if to != from && to != from + 1 {
+                            let line_y = match row_rects.get(to) {
+                                Some(r) => r.top() - 1.0,
+                                None => row_rects.last().map(|r| r.bottom() + 1.0).unwrap_or_default(),
+                            };
+                            let x = row_rects.first().map(|r| r.x_range()).unwrap_or(ui.max_rect().x_range());
+                            ui.painter().hline(x, line_y, egui::Stroke::new(2.0_f32, theme.primary));
+                        }
+                        if drag_ended || !ui.input(|i| i.pointer.any_down()) {
+                            ui.data_mut(|d| d.remove::<usize>(drag_id));
+                            if to != from && to != from + 1 {
+                                let mut order: Vec<String> = game_counts.iter().map(|(g, _)| g.clone()).collect();
+                                let moved = order.remove(from);
+                                order.insert(if to > from { to - 1 } else { to }, moved);
+                                crate::gui::playlist_order::set(order);
+                            }
+                        }
                     }
                 });
 

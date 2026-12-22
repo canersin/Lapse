@@ -8,6 +8,7 @@ pub mod i18n;
 pub mod library;
 pub mod platform;
 pub mod player;
+pub mod playlist_order;
 pub mod settings;
 pub mod single_instance;
 pub mod sidebar;

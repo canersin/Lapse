@@ -471,7 +471,8 @@ pub fn show(ui: &mut egui::Ui, h: &mut Home<'_>) {
     let mut edit: Edit = ui.data(|d| d.get_temp(edit_id)).unwrap_or_default();
     let mut changed = false;
 
-    egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
+    let scrolled = egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
+        let top = ui.cursor().top();
         changed |= header(ui, theme, &mut edit, &mut slots);
         ui.add_space(12.0);
         update_banner(ui, h);
@@ -608,7 +609,9 @@ pub fn show(ui: &mut egui::Ui, h: &mut Home<'_>) {
         edit.targets = targets;
         edit.natural = naturals;
         ui.add_space(20.0);
+        ui.cursor().top() - top
     });
+    super::home_view::remember_spare_height(ui, &scrolled);
 
     if changed && edit.dragging.is_none() {
         save(&slots);
