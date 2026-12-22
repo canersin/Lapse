@@ -1229,7 +1229,10 @@ impl GraphicsCaptureApiHandler for CaptureHandler {
             let mut frames_in_segment = 0u64;
             let mut last_sent_qpc = initial_start_qpc;
             let mut last_frame_instant = Instant::now();
-            let target_interval = frame_interval;
+            let mut target_interval = frame_interval;
+            let mut pace = crate::recorder_windows::segment::FramePace::new(fps);
+            let session_start = Instant::now();
+            let mut told_slow = false;
             let mut last_mem_log = Instant::now();
 
             let mut perf_window_start = Instant::now();
@@ -1295,6 +1298,27 @@ impl GraphicsCaptureApiHandler for CaptureHandler {
                     eprintln!("Memory working set: {:.1} MB", ws_mb);
                     let _ = std::io::stderr().flush();
                     last_mem_log = Instant::now();
+                }
+
+                if auto_scaled && perf_window_start.elapsed() >= Duration::from_secs(2) {
+                    let reached = perf_window_frames as f64 / perf_window_start.elapsed().as_secs_f64();
+                    perf_window_start = Instant::now();
+                    perf_window_frames = 0;
+                    // Before the first picture there is nothing to measure.
+                    let change = if has_frame_fn() { pace.update(session_start.elapsed(), reached) } else { None };
+                    if let Some(new_fps) = change {
+                        target_interval = Duration::from_nanos(1_000_000_000 / new_fps.max(1) as u64);
+                        eprintln!("Reached {reached:.1} fps: recording at {new_fps} fps now (set to {fps})");
+                        let _ = std::io::stderr().flush();
+                        if new_fps < fps && !told_slow {
+                            told_slow = true;
+                            crate::utils::send_notification(
+                                "Lapse",
+                                &format!("This PC can't record at {fps} FPS right now, so clips are recorded at {new_fps} FPS to stay smooth."),
+                                "dialog-warning",
+                            );
+                        }
+                    }
                 }
 
                 if !auto_scaled && perf_window_start.elapsed() >= Duration::from_secs(2) {

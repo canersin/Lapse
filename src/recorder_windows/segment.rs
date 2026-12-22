@@ -1,6 +1,7 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 /// A recorded buffer segment file with its duration in seconds and its start QPC in 100ns units.
 #[derive(Debug, Clone, PartialEq)]
@@ -303,6 +304,48 @@ pub fn set_cached_downscale(
     }
 }
 
+/// Lowers the frame rate while the PC can't keep up. An even 30 fps looks better than
+/// 60 with frames missing at random. The picture size must stay the same during a session:
+/// the buffer's segments are joined into one clip without encoding them again.
+pub struct FramePace {
+    full_fps: u32,
+    fps: u32,
+    slow_windows: u32,
+    /// When to try the full rate again, and how long the wait before the next try is.
+    retry_at: Duration,
+    wait: Duration,
+}
+
+impl FramePace {
+    /// Checks in a row that must be slow, so a loading screen doesn't count.
+    const SLOW_WINDOWS: u32 = 5;
+    const MIN_FPS: u32 = 25;
+
+    pub fn new(fps: u32) -> Self {
+        Self { full_fps: fps, fps, slow_windows: 0, retry_at: Duration::ZERO, wait: Duration::from_secs(300) }
+    }
+
+    /// Takes the frame rate reached in the last check, `now` being the time since the
+    /// recording began. Returns the new frame rate when it should change.
+    pub fn update(&mut self, now: Duration, reached_fps: f64) -> Option<u32> {
+        let slow = reached_fps < self.fps as f64 * 0.8;
+        self.slow_windows = if slow { self.slow_windows + 1 } else { 0 };
+        if self.slow_windows >= Self::SLOW_WINDOWS && self.fps / 2 >= Self::MIN_FPS {
+            self.fps /= 2;
+            self.slow_windows = 0;
+            self.retry_at = now + self.wait;
+            // A PC that is always too slow stutters less and less often from trying.
+            self.wait *= 2;
+            return Some(self.fps);
+        }
+        if self.fps < self.full_fps && !slow && now >= self.retry_at {
+            self.fps = self.full_fps;
+            return Some(self.fps);
+        }
+        None
+    }
+}
+
 /// Scaler choice for video encoding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScalerChoice {
@@ -332,6 +375,40 @@ pub fn decide_scaler(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slow_pc_records_at_half_the_frame_rate_and_tries_again_later() {
+        let secs = Duration::from_secs;
+        let mut pace = FramePace::new(60);
+        // Four slow checks and a good one: a loading screen, nothing changes.
+        for t in 0..4 {
+            assert_eq!(pace.update(secs(t * 2), 35.0), None);
+        }
+        assert_eq!(pace.update(secs(8), 59.0), None);
+        for t in 5..9 {
+            assert_eq!(pace.update(secs(t * 2), 35.0), None);
+        }
+        assert_eq!(pace.update(secs(18), 35.0), Some(30));
+        // Never under 25, however slow.
+        for t in 10..30 {
+            assert_eq!(pace.update(secs(t * 2), 12.0), None);
+        }
+        assert_eq!(pace.update(secs(300), 30.0), None);
+        assert_eq!(pace.update(secs(318), 30.0), Some(60));
+        // Still too slow: back to 30, and the next try is 10 minutes away.
+        for t in 0..4 {
+            assert_eq!(pace.update(secs(320 + t * 2), 35.0), None);
+        }
+        assert_eq!(pace.update(secs(328), 35.0), Some(30));
+        assert_eq!(pace.update(secs(900), 30.0), None);
+        assert_eq!(pace.update(secs(928), 30.0), Some(60));
+        // 30 fps has nowhere to go; 120 goes down in steps.
+        let mut pace = FramePace::new(30);
+        assert!((0..20).all(|t| pace.update(secs(t * 2), 10.0).is_none()));
+        let mut pace = FramePace::new(120);
+        let steps: Vec<u32> = (0..20).filter_map(|t| pace.update(secs(t * 2), 20.0)).collect();
+        assert_eq!(steps, [60, 30]);
+    }
 
     #[test]
     fn test_select_segments_empty() {
