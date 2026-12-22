@@ -134,6 +134,8 @@ pub struct Recorder {
     memory_fallback: bool,
     last_memory_check: Instant,
     last_app_check: Instant,
+    /// Checks in a row that found an app playing without a track of its own.
+    trackless_checks: u32,
     /// An app without its own track started playing: restart the buffer once the next clip
     /// has been saved (the save counter passes this value), so nothing buffered is lost.
     restart_after_save: Option<u64>,
@@ -268,9 +270,18 @@ pub fn list_running_audio_apps() -> Vec<String> {
     }
 }
 
+/// App tracks kept ready for apps that may not be playing. Every track is encoded all the
+/// time and holds a connection to the sound server, which takes 64 in all: twenty tracks
+/// used three times the CPU of five and could leave other programs without sound.
+const MAX_IDLE_APP_TRACKS: usize = 6;
+
 /// Apps that get a track of their own: the ones the user listed, plus (with automatic
 /// detection) the ones heard before, minus "Never record". First spelling wins.
-fn separated_apps(config: &Config, heard_apps: &[String]) -> Vec<String> {
+///
+/// With automatic detection, a long list is cut to `MAX_IDLE_APP_TRACKS`: the apps playing
+/// now, then the most recently heard. An app left out is still heard in the desktop
+/// track, and gets its own at the next buffer start once it plays for a while.
+fn separated_apps(config: &Config, heard_apps: &[String], running_apps: &[String]) -> Vec<String> {
     let auto: &[String] = if config.auto_detect_apps { heard_apps } else { &[] };
     let mut apps: Vec<String> = Vec::new();
     for app in config.separate_apps.iter().chain(auto) {
@@ -278,6 +289,20 @@ fn separated_apps(config: &Config, heard_apps: &[String]) -> Vec<String> {
         if !excluded && !apps.iter().any(|a| a.eq_ignore_ascii_case(app)) {
             apps.push(app.clone());
         }
+    }
+    if config.auto_detect_apps && apps.len() > MAX_IDLE_APP_TRACKS {
+        let place = |list: &[String], app: &str| list.iter().position(|a| a.eq_ignore_ascii_case(app));
+        let mut ranked: Vec<(usize, String)> = apps
+            .iter()
+            .map(|a| match place(running_apps, a) {
+                Some(_) => (0, a.clone()),
+                None => (place(heard_apps, a).map_or(usize::MAX, |i| i + 1), a.clone()),
+            })
+            .collect();
+        ranked.sort_by_key(|(rank, _)| *rank);
+        let playing = ranked.iter().filter(|(rank, _)| *rank == 0).count();
+        ranked.truncate(playing.max(MAX_IDLE_APP_TRACKS));
+        apps.retain(|a| ranked.iter().any(|(_, r)| r == a));
     }
     apps
 }
@@ -323,7 +348,7 @@ pub fn build_gsr_audio_args(
     heard_apps: &[String],
     is_pipewire: bool,
 ) -> (Vec<String>, Vec<String>) {
-    let separate_apps = separated_apps(config, heard_apps);
+    let separate_apps = separated_apps(config, heard_apps, running_audio_apps);
     let enabled = |v: &str| !v.is_empty() && v != "None";
     let mic_enabled = enabled(&config.audio_input);
     let mic_source = if mic_enabled {
@@ -805,6 +830,7 @@ impl Recorder {
             memory_fallback: false,
             last_memory_check: Instant::now(),
             last_app_check: Instant::now(),
+            trackless_checks: 0,
             restart_after_save: None,
             card: None,
             moved_ticks: 0,
@@ -1495,7 +1521,9 @@ impl Recorder {
             let has_track = |app: &str| tracks.iter().any(|t| t.strip_prefix("app:").is_some_and(|n| n.eq_ignore_ascii_case(app)));
             let excluded = |app: &str| self.config.excluded_apps.iter().any(|e| crate::audio_apps::resolve_key(e).eq_ignore_ascii_case(app));
             let new_app = running.iter().any(|a| !crate::audio_apps::is_ignored(a) && !excluded(a) && !has_track(a));
-            if new_app && self.restart_after_save.is_none() {
+            // A restart empties the buffer, so a short sound (a notification) isn't worth one.
+            self.trackless_checks = if new_app { self.trackless_checks + 1 } else { 0 };
+            if self.trackless_checks >= 3 && self.restart_after_save.is_none() {
                 self.restart_after_save = Some(self.shared.save_counter.load(Ordering::SeqCst));
             }
         }
@@ -1935,19 +1963,35 @@ mod tests {
     }
 
     #[test]
+    fn long_app_list_keeps_playing_and_recent_apps() {
+        let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let mut cfg = Config { separate_apps: names(&["discord", "vesktop", "chrome"]), auto_detect_apps: true, ..Config::default() };
+        let heard = names(&["game.exe", "Discord", "mpv", "Zen", "haruna", "sbox", "vesktop", "old"]);
+        // Six in all: "old" plays now; then the most recently heard; "chrome" was never heard.
+        let got = separated_apps(&cfg, &heard, &names(&["OLD"]));
+        assert_eq!(got, names(&["discord", "game.exe", "mpv", "Zen", "haruna", "old"]));
+        // Everything that plays has a track, however many there are.
+        assert_eq!(separated_apps(&cfg, &heard, &heard).len(), 8);
+        // A list the user made by hand is left alone.
+        cfg.auto_detect_apps = false;
+        cfg.separate_apps = heard.clone();
+        assert_eq!(separated_apps(&cfg, &[], &[]), heard);
+    }
+
+    #[test]
     fn test_separated_apps_auto() {
         let mut cfg = Config::default();
         cfg.separate_app_audio = true;
         cfg.separate_apps = vec!["Discord".into()];
         cfg.excluded_apps = vec!["spotify".into()];
         let heard = vec!["discord".to_string(), "Helium".to_string(), "Spotify".to_string()];
-        assert_eq!(separated_apps(&cfg, &heard), vec!["Discord", "Helium"]);
+        assert_eq!(separated_apps(&cfg, &heard, &[]), vec!["Discord", "Helium"]);
         let (args, tracks) = build_gsr_audio_args(&cfg, true, &[], &heard, true);
         assert_eq!(args[0], "app-inverse:Discord|app-inverse:Helium|app-inverse:spotify");
         assert_eq!(&args[1..3], &["app:Discord", "app:Helium"]);
         assert_eq!(&tracks[..3], &["game", "app:Discord", "app:Helium"]);
         cfg.auto_detect_apps = false;
-        assert_eq!(separated_apps(&cfg, &heard), vec!["Discord"]);
+        assert_eq!(separated_apps(&cfg, &heard, &[]), vec!["Discord"]);
     }
 
     #[test]

@@ -1277,7 +1277,7 @@ fn render_audio_tab(
                         ui,
                         theme,
                         t("Find apps automatically"),
-                        t("Every app that plays sound gets its own track. An app heard for the first time joins right after your next saved clip."),
+                        t("Apps that are playing and the ones heard most recently get their own tracks. Any other app is in the desktop track and gets its own after your next saved clip."),
                         |ui| {
                             m3_switch(ui, theme, &mut config.auto_detect_apps);
                         },
