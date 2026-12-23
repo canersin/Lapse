@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to save the last 30 seconds of a game on Linux</title>
+<meta name="description" content="How to set up Lapse, Steam or OBS on Linux to save the last 30 seconds of a game with one key.">
+<link rel="canonical" href="https://canersin.github.io/Lapse/save-last-30-seconds-linux.html">
+<link rel="alternate" hreflang="en" href="https://canersin.github.io/Lapse/save-last-30-seconds-linux.html">
+<link rel="alternate" hreflang="tr" href="https://canersin.github.io/Lapse/linux-son-30-saniye-kaydet.html">
+<link rel="alternate" hreflang="x-default" href="https://canersin.github.io/Lapse/save-last-30-seconds-linux.html">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Lapse">
+<meta property="og:url" content="https://canersin.github.io/Lapse/save-last-30-seconds-linux.html">
+<meta property="og:title" content="How to save the last 30 seconds of a game on Linux">
+<meta property="og:description" content="How to set up Lapse, Steam or OBS on Linux to save the last 30 seconds of a game with one key.">
+<meta property="og:image" content="https://canersin.github.io/Lapse/site/editor.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="https://raw.githubusercontent.com/canersin/Lapse/main/assets/icon.png">
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="brand" href="./"><img src="https://raw.githubusercontent.com/canersin/Lapse/main/assets/icon.png" alt="">LAPSE</a>
+    <nav><a href="./">Home</a><a href="https://github.com/canersin/Lapse">GitHub</a><a href="linux-son-30-saniye-kaydet.html" hreflang="tr">Türkçe</a></nav>
+  </header>
+  <main>
+<h1>How to save the last 30 seconds of a game on Linux</h1>
+<p>You need a program that keeps a replay in the background. While it's running, a key saves the last 30 seconds. It can't get back anything from before it was started.</p>
+<p>I start with Lapse, which I develop, and then cover Steam and OBS.</p>
+
+<h2>Lapse</h2>
+<h3>1. Install</h3>
+<p>Arch and CachyOS:</p>
+<pre>yay -S lapse-bin</pre>
+<p>For Ubuntu, Mint and Debian, get the .deb from the <a href="https://github.com/canersin/Lapse/releases/latest">download page</a> and run this in the folder it's in:</p>
+<pre>sudo apt install ./lapse_*_amd64.deb</pre>
+<p>For Fedora, the .rpm:</p>
+<pre>sudo dnf install ./lapse-*.x86_64.rpm</pre>
+<p>AppImage and Flatpak are in the <a href="https://github.com/canersin/Lapse#installation">install guide</a>.</p>
+<h3>2. First start</h3>
+<p>It asks for the quality and how long a replay to keep. KDE and GNOME also ask for permission to use shortcuts. Without it the keys don't work in games.</p>
+<h3>3. Saving</h3>
+<p><kbd>Shift</kbd> + <kbd>F10</kbd> saves the last 30 seconds, <kbd>F10</kbd> saves the whole replay. You can change both in the settings. Lapse starts when you log in.</p>
+<h3>4. Trimming</h3>
+<p>The clip is in the library under its game. Open it, trim the start and end and press Save clip. For Discord, set the format to Discord and the file is shrunk to fit the limit.</p>
+<figure><img src="site/editor.png" width="1440" height="872" alt="The Lapse editor"><figcaption>The editor in the new interface (beta).</figcaption></figure>
+<div class="buttons"><a class="btn primary" href="https://github.com/canersin/Lapse/releases/latest">Download Lapse</a><a class="btn ghost" href="https://github.com/canersin/Lapse#installation">Install guide</a></div>
+<h3>If the key doesn't work</h3>
+<p>Check in Lapse that the replay buffer is on. If it is, check the shortcut permission:</p>
+<ul>
+<li>KDE: System Settings &gt; Keyboard &gt; Shortcuts &gt; Lapse</li>
+<li>GNOME: Settings &gt; Keyboard &gt; Keyboard Shortcuts</li>
+<li>Sway, Hyprland, niri: you may have to add your user to the <code>input</code> group, <a href="https://github.com/canersin/Lapse#shortcuts-on-sway-hyprland-and-other-wayland-desktops">explained here</a></li>
+</ul>
+<h3>FPS</h3>
+<p>In most games you won't see a difference. If you do, record at 30 FPS or a lower resolution.</p>
+
+<h2>Steam</h2>
+<p>Turn on background recording in Steam under Settings &gt; Game Recording. After playing, you can make a clip from the timeline and export it as an MP4. It works in games where the Steam overlay works.</p>
+
+<h2>OBS</h2>
+<p>Turn on the replay buffer under Settings &gt; Output and set it to 30 seconds. Pick a key for Save Replay under Hotkeys. You have to start the buffer before you play. On Wayland, OBS's keys may not work inside games.</p>
+<p>Comparison of the programs: <a href="shadowplay-alternative-linux.html">ShadowPlay and Medal alternatives for Linux</a></p>
+  </main>
+  <footer>Lapse is free software under the GNU GPL v3. · <a href="https://github.com/canersin/Lapse">Source code</a> · <a href="https://github.com/canersin/Lapse/issues">Report a problem</a></footer>
+</div>
+</body>
+</html>

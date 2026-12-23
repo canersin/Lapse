@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linux&#x27;ta oyunun son 30 saniyesi nasıl kaydedilir</title>
+<meta name="description" content="Linux&#x27;ta oyunun son 30 saniyesini tek tuşla kaydetmek için Lapse, Steam ya da OBS nasıl ayarlanır.">
+<link rel="canonical" href="https://canersin.github.io/Lapse/linux-son-30-saniye-kaydet.html">
+<link rel="alternate" hreflang="en" href="https://canersin.github.io/Lapse/save-last-30-seconds-linux.html">
+<link rel="alternate" hreflang="tr" href="https://canersin.github.io/Lapse/linux-son-30-saniye-kaydet.html">
+<link rel="alternate" hreflang="x-default" href="https://canersin.github.io/Lapse/save-last-30-seconds-linux.html">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Lapse">
+<meta property="og:url" content="https://canersin.github.io/Lapse/linux-son-30-saniye-kaydet.html">
+<meta property="og:title" content="Linux&#x27;ta oyunun son 30 saniyesi nasıl kaydedilir">
+<meta property="og:description" content="Linux&#x27;ta oyunun son 30 saniyesini tek tuşla kaydetmek için Lapse, Steam ya da OBS nasıl ayarlanır.">
+<meta property="og:image" content="https://canersin.github.io/Lapse/site/editor.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="https://raw.githubusercontent.com/canersin/Lapse/main/assets/icon.png">
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="brand" href="./"><img src="https://raw.githubusercontent.com/canersin/Lapse/main/assets/icon.png" alt="">LAPSE</a>
+    <nav><a href="./">Ana sayfa</a><a href="https://github.com/canersin/Lapse">GitHub</a><a href="save-last-30-seconds-linux.html" hreflang="en">English</a></nav>
+  </header>
+  <main>
+<h1>Linux'ta oyunun son 30 saniyesi nasıl kaydedilir</h1>
+<p>Bunun için arka planda replay tutan bir program gerekiyor. Program açıkken tuşa basınca son 30 saniye kaydediliyor. Kapalıyken olanları geri getiremiyor.</p>
+<p>Aşağıda önce kendi geliştirdiğim Lapse'i anlattım, sonra Steam ve OBS'i.</p>
+
+<h2>Lapse</h2>
+<h3>1. Kurulum</h3>
+<p>Arch ve CachyOS:</p>
+<pre>yay -S lapse-bin</pre>
+<p>Ubuntu, Mint ve Debian için <a href="https://github.com/canersin/Lapse/releases/latest">indirme sayfasından</a> .deb dosyasını al, indirdiğin klasörde çalıştır:</p>
+<pre>sudo apt install ./lapse_*_amd64.deb</pre>
+<p>Fedora için .rpm:</p>
+<pre>sudo dnf install ./lapse-*.x86_64.rpm</pre>
+<p>AppImage ve Flatpak <a href="https://github.com/canersin/Lapse/blob/main/README.tr.md#kurulum">kurulum rehberinde</a>.</p>
+<h3>2. İlk açılış</h3>
+<p>Kaliteyi ve ne kadar süre tutacağını soruyor. KDE ve GNOME'da kısayol izni de çıkıyor, izin vermezsen tuşlar oyunda çalışmıyor.</p>
+<h3>3. Kaydetme</h3>
+<p><kbd>Shift</kbd> + <kbd>F10</kbd> son 30 saniyeyi, <kbd>F10</kbd> tuttuğu sürenin hepsini kaydediyor. İkisi de ayarlardan değişiyor. Lapse, oturum açınca kendiliğinden başlıyor.</p>
+<h3>4. Kırpma</h3>
+<p>Klip, kütüphanede oyunun altında duruyor. Açıp başını sonunu kırp, Klibi kaydet'e bas. Discord için biçimi Discord yap, dosya sınıra göre küçülüyor.</p>
+<figure><img src="site/editor.png" width="1440" height="872" alt="Lapse düzenleyicisi"><figcaption>Yeni arayüzde (beta) düzenleyici. Uygulamanın Türkçesi var.</figcaption></figure>
+<div class="buttons"><a class="btn primary" href="https://github.com/canersin/Lapse/releases/latest">Lapse'i indir</a><a class="btn ghost" href="https://github.com/canersin/Lapse/blob/main/README.tr.md#kurulum">Kurulum rehberi</a></div>
+<h3>Tuş çalışmıyorsa</h3>
+<p>Önce Lapse'te replay açık mı bak. Açıksa kısayol iznini kontrol et:</p>
+<ul>
+<li>KDE: Sistem Ayarları &gt; Klavye &gt; Kısayollar &gt; Lapse</li>
+<li>GNOME: Ayarlar &gt; Klavye &gt; Klavye Kısayolları</li>
+<li>Sway, Hyprland, niri: kullanıcını <code>input</code> grubuna eklemen gerekebilir, <a href="https://github.com/canersin/Lapse/blob/main/README.tr.md#sway-hyprland-ve-diğer-wayland-masaüstlerinde-kısayollar">burada anlattım</a></li>
+</ul>
+<h3>FPS</h3>
+<p>Çoğu oyunda fark edilmiyor. Düşüş olursa kaydı 30 FPS'e ya da daha düşük çözünürlüğe al.</p>
+
+<h2>Steam</h2>
+<p>Steam ayarlarında Oyun Kaydı bölümünden arka planda kaydı aç. Oynadıktan sonra zaman çizelgesinden klip oluşturup MP4 olarak dışa aktarabiliyorsun. Steam arayüzünün (overlay) çalıştığı oyunlarda çalışıyor.</p>
+
+<h2>OBS</h2>
+<p>Ayarlar &gt; Çıkış altından tekrar arabelleğini aç, süreyi 30 saniye yap. Kısayol Tuşları'ndan kaydetme tuşunu seç. Oyuna girmeden önce arabelleği başlatman gerekiyor. Wayland'da OBS'in tuşları oyun içinde çalışmayabiliyor.</p>
+<p>Programların karşılaştırması: <a href="linux-shadowplay-alternatifi.html">Linux için ShadowPlay ve Medal alternatifleri</a></p>
+  </main>
+  <footer>Lapse, GNU GPL v3 altında ücretsiz bir yazılımdır. · <a href="https://github.com/canersin/Lapse">Kaynak kodu</a> · <a href="https://github.com/canersin/Lapse/issues">Sorun bildir</a></footer>
+</div>
+</body>
+</html>

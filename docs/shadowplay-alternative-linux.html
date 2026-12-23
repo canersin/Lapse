@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShadowPlay and Medal alternatives for Linux</title>
+<meta name="description" content="ShadowPlay and Medal have no Linux version. You can use Lapse, GPU Screen Recorder UI, Steam Game Recording or OBS instead.">
+<link rel="canonical" href="https://canersin.github.io/Lapse/shadowplay-alternative-linux.html">
+<link rel="alternate" hreflang="en" href="https://canersin.github.io/Lapse/shadowplay-alternative-linux.html">
+<link rel="alternate" hreflang="tr" href="https://canersin.github.io/Lapse/linux-shadowplay-alternatifi.html">
+<link rel="alternate" hreflang="x-default" href="https://canersin.github.io/Lapse/shadowplay-alternative-linux.html">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Lapse">
+<meta property="og:url" content="https://canersin.github.io/Lapse/shadowplay-alternative-linux.html">
+<meta property="og:title" content="ShadowPlay and Medal alternatives for Linux">
+<meta property="og:description" content="ShadowPlay and Medal have no Linux version. You can use Lapse, GPU Screen Recorder UI, Steam Game Recording or OBS instead.">
+<meta property="og:image" content="https://canersin.github.io/Lapse/site/home.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="https://raw.githubusercontent.com/canersin/Lapse/main/assets/icon.png">
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="brand" href="./"><img src="https://raw.githubusercontent.com/canersin/Lapse/main/assets/icon.png" alt="">LAPSE</a>
+    <nav><a href="./">Home</a><a href="https://github.com/canersin/Lapse">GitHub</a><a href="linux-shadowplay-alternatifi.html" hreflang="tr">Türkçe</a></nav>
+  </header>
+  <main>
+<h1>ShadowPlay and Medal alternatives for Linux</h1>
+<p>ShadowPlay and Medal have no Linux version. I know of four programs that do the same job. I develop Lapse, and it's on the list too.</p>
+
+<div class="table"><table>
+<thead><tr><th></th><th>Good for</th><th>Keep in mind</th></tr></thead>
+<tbody>
+<tr><th>Lapse</th><td>Medal users. Sorts clips by game, with editing and sharing built in</td><td>New, and I'm the only developer. On a Legion Go or ROG Ally without SteamOS it doesn't record properly in Gaming Mode</td></tr>
+<tr><th><a href="https://git.dec05eba.com/gpu-screen-recorder-ui/about/">GPU Screen Recorder UI</a></th><td>ShadowPlay users. Has a menu that opens over the game</td><td>Made for X11, and on Wayland it works best on KDE and GNOME</td></tr>
+<tr><th>Steam Game Recording</th><td>People whose games are all on Steam</td><td>Games from other stores have to be added to Steam</td></tr>
+<tr><th>OBS Studio</th><td>Streamers</td><td>Takes some work to set up</td></tr>
+</tbody></table></div>
+
+<h2>Lapse</h2>
+<p>Lapse keeps the last few minutes of your game in the background. <kbd>F10</kbd> saves all of it, <kbd>Shift</kbd> + <kbd>F10</kbd> saves the last 30 seconds. The clip goes into a folder for the game you were playing.</p>
+<figure><img src="site/home.png" width="1440" height="872" alt="Lapse's home page"><figcaption>The new interface (beta). You turn it on in the settings.</figcaption></figure>
+<p>You can trim the clip in the same window, slow it down and add text. It can shrink it to fit Discord's limit or save a vertical version for TikTok.</p>
+<p>It runs on AMD, Intel and NVIDIA cards. Recording is done with <a href="https://git.dec05eba.com/gpu-screen-recorder/about/">gpu-screen-recorder</a>, which encodes on the graphics card, so it costs little FPS. Wayland and X11 both work. On Sway and Hyprland the shortcuts may need <a href="https://github.com/canersin/Lapse#shortcuts-on-sway-hyprland-and-other-wayland-desktops">some extra setup</a>.</p>
+<p>No account and no ads. It doesn't have Medal's profiles or feed either, and automatic clips only work in CS2, Dota 2 and LoL.</p>
+
+<h2>Installing</h2>
+<p>Arch and CachyOS:</p>
+<pre>yay -S lapse-bin</pre>
+<p>For other distributions there are .deb, .rpm, AppImage and Flatpak files.</p>
+<div class="buttons"><a class="btn primary" href="https://github.com/canersin/Lapse/releases/latest">Download Lapse</a><a class="btn ghost" href="https://github.com/canersin/Lapse#installation">Install guide</a></div>
+<p>How to use it: <a href="save-last-30-seconds-linux.html">save the last 30 seconds of a game on Linux</a></p>
+  </main>
+  <footer>Lapse is free software under the GNU GPL v3. · <a href="https://github.com/canersin/Lapse">Source code</a> · <a href="https://github.com/canersin/Lapse/issues">Report a problem</a></footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,51 @@
+/* Shared by the guide pages; same look as index.html. */
+:root {
+  --bg: #0f0f10; --surface: #1a1a1c; --surface2: #232326; --line: #2e2e33;
+  --text: #ececef; --muted: #a2a2ab; --accent: #c9b6ff; --on-accent: #1d1530;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.65 system-ui, "Segoe UI", Roboto, sans-serif; }
+a { color: var(--accent); }
+.wrap { max-width: 800px; margin: 0 auto; padding: 0 24px; }
+header { display: flex; align-items: center; justify-content: space-between; padding: 20px 0; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; letter-spacing: .04em; color: var(--text); text-decoration: none; }
+.brand img { width: 32px; height: 32px; border-radius: 8px; }
+nav { display: flex; gap: 18px; font-size: 15px; }
+nav a { color: var(--muted); text-decoration: none; }
+nav a:hover { color: var(--text); }
+h1 { font-size: clamp(30px, 5vw, 42px); line-height: 1.15; margin: 32px 0 16px; }
+h2 { font-size: 25px; line-height: 1.25; margin: 48px 0 12px; }
+h3 { font-size: 18px; margin: 24px 0 4px; }
+.lead { color: var(--muted); font-size: 19px; }
+li { margin: 6px 0; }
+figure { margin: 28px 0; }
+figure img { display: block; width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--line); }
+figcaption { color: var(--muted); font-size: 14px; margin-top: 8px; }
+.table { overflow-x: auto; margin: 20px 0; border: 1px solid var(--line); border-radius: 14px; }
+table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: 15px; background: var(--surface); }
+th, td { text-align: left; vertical-align: top; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+tr:last-child > * { border-bottom: 0; }
+thead th { color: var(--muted); font-weight: 600; }
+pre { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; overflow-x: auto; font-size: 15px; }
+kbd { background: var(--surface2); border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px; font: 600 15px/1.5 system-ui, sans-serif; white-space: nowrap; }
+.buttons { display: flex; gap: 12px; flex-wrap: wrap; margin: 24px 0; }
+.btn { display: inline-block; padding: 12px 24px; border-radius: 999px; text-decoration: none; font-weight: 600; }
+.btn.primary { background: var(--accent); color: var(--on-accent); }
+.btn.ghost { border: 1px solid var(--line); color: var(--text); }
+.btn:hover { filter: brightness(1.1); }
+.note { color: var(--muted); font-size: 15px; }
+footer { border-top: 1px solid var(--line); margin-top: 56px; padding: 28px 0 40px; color: var(--muted); font-size: 14px; }
+@media (max-width: 640px) {
+  /* The comparison becomes one block per program. */
+  table { min-width: 0; }
+  thead { display: none; }
+  tr { display: block; padding: 14px; border-bottom: 1px solid var(--line); }
+  tr:last-child { border-bottom: 0; }
+  th, td { display: block; padding: 0; border: 0; }
+  td { margin-top: 6px; }
+  td::before { color: var(--muted); }
+  td:nth-child(2)::before { content: "Good for: "; }
+  td:nth-child(3)::before { content: "Keep in mind: "; }
+  html[lang="tr"] td:nth-child(2)::before { content: "Kime uygun: "; }
+  html[lang="tr"] td:nth-child(3)::before { content: "Bilmen gereken: "; }
+}

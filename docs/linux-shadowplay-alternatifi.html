@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linux için ShadowPlay ve Medal alternatifleri</title>
+<meta name="description" content="ShadowPlay ve Medal&#x27;ın Linux sürümü yok. Yerlerine Lapse, GPU Screen Recorder UI, Steam Oyun Kaydı ya da OBS kullanabilirsin.">
+<link rel="canonical" href="https://canersin.github.io/Lapse/linux-shadowplay-alternatifi.html">
+<link rel="alternate" hreflang="en" href="https://canersin.github.io/Lapse/shadowplay-alternative-linux.html">
+<link rel="alternate" hreflang="tr" href="https://canersin.github.io/Lapse/linux-shadowplay-alternatifi.html">
+<link rel="alternate" hreflang="x-default" href="https://canersin.github.io/Lapse/shadowplay-alternative-linux.html">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Lapse">
+<meta property="og:url" content="https://canersin.github.io/Lapse/linux-shadowplay-alternatifi.html">
+<meta property="og:title" content="Linux için ShadowPlay ve Medal alternatifleri">
+<meta property="og:description" content="ShadowPlay ve Medal&#x27;ın Linux sürümü yok. Yerlerine Lapse, GPU Screen Recorder UI, Steam Oyun Kaydı ya da OBS kullanabilirsin.">
+<meta property="og:image" content="https://canersin.github.io/Lapse/site/home.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="https://raw.githubusercontent.com/canersin/Lapse/main/assets/icon.png">
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="brand" href="./"><img src="https://raw.githubusercontent.com/canersin/Lapse/main/assets/icon.png" alt="">LAPSE</a>
+    <nav><a href="./">Ana sayfa</a><a href="https://github.com/canersin/Lapse">GitHub</a><a href="shadowplay-alternative-linux.html" hreflang="en">English</a></nav>
+  </header>
+  <main>
+<h1>Linux için ShadowPlay ve Medal alternatifleri</h1>
+<p>ShadowPlay ve Medal'ın Linux sürümü yok. Aynı işi yapan benim bildiğim dört program var. Lapse'i ben geliştiriyorum, onu da listeye koydum.</p>
+
+<div class="table"><table>
+<thead><tr><th></th><th>Kime uygun</th><th>Bilmen gereken</th></tr></thead>
+<tbody>
+<tr><th>Lapse</th><td>Medal kullananlara. Klipleri oyuna göre ayırıyor, düzenleme ve paylaşma içinde</td><td>Yeni bir program, tek kişi geliştiriyorum. Legion Go ve ROG Ally'de SteamOS yoksa oyun modunda düzgün kaydetmiyor</td></tr>
+<tr><th><a href="https://git.dec05eba.com/gpu-screen-recorder-ui/about/">GPU Screen Recorder UI</a></th><td>ShadowPlay kullananlara. Oyunun üstünde menü açılıyor</td><td>X11 için yapılmış, Wayland'da en iyi KDE ve GNOME'da çalışıyor</td></tr>
+<tr><th>Steam Oyun Kaydı</th><td>Oyunlarının hepsi Steam'de olanlara</td><td>Başka yerden aldığın oyunu Steam'e eklemen gerekiyor</td></tr>
+<tr><th>OBS Studio</th><td>Yayın yapanlara</td><td>Ayarlaması uğraştırıyor</td></tr>
+</tbody></table></div>
+
+<h2>Lapse</h2>
+<p>Lapse arka planda oyunun son dakikalarını tutuyor. <kbd>F10</kbd> hepsini kaydediyor, <kbd>Shift</kbd> + <kbd>F10</kbd> son 30 saniyeyi. Klip, oynadığın oyunun klasörüne gidiyor.</p>
+<figure><img src="site/home.png" width="1440" height="872" alt="Lapse ana sayfası"><figcaption>Yeni arayüz (beta). Ayarlardan açılıyor.</figcaption></figure>
+<p>Klibi aynı pencerede kırpabiliyor, yavaşlatabiliyor, üstüne yazı ekleyebiliyorsun. Discord sınırına göre küçültüyor, TikTok için dikey de kaydediyor.</p>
+<p>AMD, Intel ve NVIDIA kartlarda çalışıyor. Kayıt için <a href="https://git.dec05eba.com/gpu-screen-recorder/about/">gpu-screen-recorder</a> kullanıyor, o da ekran kartında kodladığı için FPS'i az etkiliyor. Wayland ve X11 destekli. Sway ve Hyprland'de kısayollar için <a href="https://github.com/canersin/Lapse/blob/main/README.tr.md#sway-hyprland-ve-diğer-wayland-masaüstlerinde-kısayollar">ek bir ayar</a> gerekebiliyor.</p>
+<p>Hesap ve reklam yok. Medal'daki profil ve akış da yok. Otomatik klip sadece CS2, Dota 2 ve LoL'de var.</p>
+
+<h2>Kurulum</h2>
+<p>Arch ve CachyOS:</p>
+<pre>yay -S lapse-bin</pre>
+<p>Diğer dağıtımlar için .deb, .rpm, AppImage ve Flatpak var.</p>
+<div class="buttons"><a class="btn primary" href="https://github.com/canersin/Lapse/releases/latest">Lapse'i indir</a><a class="btn ghost" href="https://github.com/canersin/Lapse/blob/main/README.tr.md#kurulum">Kurulum rehberi</a></div>
+<p>Kullanımı burada: <a href="linux-son-30-saniye-kaydet.html">Linux'ta oyunun son 30 saniyesi nasıl kaydedilir</a></p>
+  </main>
+  <footer>Lapse, GNU GPL v3 altında ücretsiz bir yazılımdır. · <a href="https://github.com/canersin/Lapse">Kaynak kodu</a> · <a href="https://github.com/canersin/Lapse/issues">Sorun bildir</a></footer>
+</div>
+</body>
+</html>
