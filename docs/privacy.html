@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lapse privacy policy</title>
+<meta name="description" content="What Lapse keeps on your computer, what it sends and when, and how YouTube uploads work.">
+<link rel="canonical" href="https://canersin.github.io/Lapse/privacy.html">
+<link rel="alternate" hreflang="en" href="https://canersin.github.io/Lapse/privacy.html">
+<link rel="alternate" hreflang="tr" href="https://canersin.github.io/Lapse/gizlilik.html">
+<link rel="alternate" hreflang="x-default" href="https://canersin.github.io/Lapse/privacy.html">
+<link rel="icon" href="https://raw.githubusercontent.com/canersin/Lapse/main/assets/icon.png">
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="brand" href="./"><img src="https://raw.githubusercontent.com/canersin/Lapse/main/assets/icon.png" alt="">LAPSE</a>
+    <nav><a href="./">Home</a><a href="https://github.com/canersin/Lapse">GitHub</a><a href="gizlilik.html" hreflang="tr">Türkçe</a></nav>
+  </header>
+  <main>
+<h1>Lapse privacy policy</h1>
+<p class="note">Last changed: December 23, 2026</p>
+<p>Lapse has no accounts, no ads and no usage tracking, and I don't run a server for it. Your recordings, clips and settings stay on your computer unless you share a clip yourself.</p>
+
+<h2>YouTube uploads</h2>
+<p>When you choose <b>Upload to YouTube</b>, your browser opens Google's sign-in page. You sign in there, so Lapse never sees your password. Lapse asks for one permission, <code>youtube.upload</code>, and uses it only to upload the clips you choose.</p>
+<ul>
+<li><b>What is sent to YouTube:</b> the clip and a title made from its file name, for example "Counter-Strike 2 - mirage 4K". It is uploaded as an unlisted video.</li>
+<li><b>What Lapse gets back:</b> the address of the new video, to show and copy the link. Lapse doesn't read your name, your email address, your channel or your other videos.</li>
+<li><b>What is kept:</b> a sign-in token from Google, in the file <code>youtube.json</code> in Lapse's settings folder on your computer. It is sent only to Google and never to me or anyone else.</li>
+<li><b>How to remove it:</b> Settings &gt; Services &gt; YouTube &gt; Sign out deletes the token and cancels the permission at Google. You can also cancel it on <a href="https://myaccount.google.com/permissions">your Google account's permissions page</a>. Videos you uploaded stay on YouTube until you delete them there.</li>
+</ul>
+<p>In Google's developer console I can see how many requests Lapse makes in total. I can't see your clips.</p>
+<p>Uploads use YouTube API Services. By using them you agree to the <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>. Google's own <a href="https://policies.google.com/privacy">Privacy Policy</a> applies to what Google receives.</p>
+<p>Lapse's use of information received from Google APIs follows the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements. It isn't sold, used for ads or used to train AI models.</p>
+
+<h2>Other ways to share</h2>
+<p>Nothing is sent until you choose one of these for a clip:</p>
+<ul>
+<li><b>Discord:</b> the clip goes to the webhook you entered.</li>
+<li><b>Streamable:</b> the clip goes to your Streamable account. Your email and password are kept on your computer and sent only to Streamable.</li>
+<li><b>Upload and copy link:</b> the clip goes to catbox.moe, or to the uploader you set up.</li>
+<li><b>Share link:</b> the clip is played from your computer through Cloudflare while Lapse is running. If you allowed it in the settings, localhost.run or serveo.net is used when Cloudflare fails. Anyone with the link can watch.</li>
+</ul>
+<p>These services have their own privacy policies.</p>
+
+<h2>What Lapse asks for by itself</h2>
+<ul>
+<li><b>Updates:</b> it asks GitHub for the newest version when the window opens. You can turn this off in the settings.</li>
+<li><b>Game icons:</b> it downloads Discord's public list of games, and asks Lutris for games that aren't on it. Lutris gets the name of the game.</li>
+<li><b>Discord status:</b> off unless you turn it on. Then the game you are playing is shown on your Discord profile, and Steam and Lutris are asked for its cover.</li>
+</ul>
+<p>As with any website, these services see your IP address when they are asked.</p>
+
+<h2>Automatic clips</h2>
+<p>For automatic clips, Lapse reads data that games offer on your own computer. It isn't sent anywhere.</p>
+
+<h2>This website</h2>
+<p>The site has no tracking and sets no cookies. It is hosted on GitHub Pages and loads some files from GitHub, so GitHub sees your IP address. Your language choice is stored in your browser.</p>
+
+<h2>Questions and changes</h2>
+<p>Ask on <a href="https://github.com/canersin/Lapse/issues">GitHub</a>; what you write there is public. If this page changes, the new date is at the top, and older versions are in <a href="https://github.com/canersin/Lapse/commits/main/docs/privacy.html">the page's history</a>.</p>
+  </main>
+  <footer>Lapse is free software under the GNU GPL v3. · <a href="https://github.com/canersin/Lapse">Source code</a> · <a href="https://github.com/canersin/Lapse/issues">Report a problem</a></footer>
+</div>
+</body>
+</html>

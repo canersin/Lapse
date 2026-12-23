@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lapse gizlilik politikası</title>
+<meta name="description" content="Lapse bilgisayarında ne saklar, neyi ne zaman gönderir ve YouTube'a yükleme nasıl çalışır.">
+<link rel="canonical" href="https://canersin.github.io/Lapse/gizlilik.html">
+<link rel="alternate" hreflang="en" href="https://canersin.github.io/Lapse/privacy.html">
+<link rel="alternate" hreflang="tr" href="https://canersin.github.io/Lapse/gizlilik.html">
+<link rel="alternate" hreflang="x-default" href="https://canersin.github.io/Lapse/privacy.html">
+<link rel="icon" href="https://raw.githubusercontent.com/canersin/Lapse/main/assets/icon.png">
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="brand" href="./"><img src="https://raw.githubusercontent.com/canersin/Lapse/main/assets/icon.png" alt="">LAPSE</a>
+    <nav><a href="./">Ana sayfa</a><a href="https://github.com/canersin/Lapse">GitHub</a><a href="privacy.html" hreflang="en">English</a></nav>
+  </header>
+  <main>
+<h1>Lapse gizlilik politikası</h1>
+<p class="note">Son değişiklik: 23 Aralık 2026</p>
+<p>Lapse'te hesap, reklam ve kullanım takibi yok, Lapse için bir sunucu da çalıştırmıyorum. Kayıtların, kliplerin ve ayarların, sen bir klibi paylaşmadıkça bilgisayarında kalır.</p>
+
+<h2>YouTube'a yükleme</h2>
+<p><b>YouTube'a yükle</b>'yi seçince tarayıcında Google'ın giriş sayfası açılır. Girişi orada yaparsın, Lapse şifreni hiç görmez. Lapse tek bir izin ister, <code>youtube.upload</code>, ve bunu yalnızca seçtiğin klipleri yüklemek için kullanır.</p>
+<ul>
+<li><b>YouTube'a giden:</b> klip ve dosya adından yapılan bir başlık, örneğin "Counter-Strike 2 - mirage 4K". Klip liste dışı video olarak yüklenir.</li>
+<li><b>Lapse'e dönen:</b> bağlantıyı gösterip kopyalamak için yeni videonun adresi. Lapse adını, e-posta adresini, kanalını ve diğer videolarını okumaz.</li>
+<li><b>Saklanan:</b> Google'ın verdiği giriş anahtarı, bilgisayarında Lapse'in ayar klasöründeki <code>youtube.json</code> dosyasında durur. Yalnızca Google'a gönderilir; bana ya da başkasına gitmez.</li>
+<li><b>Nasıl silinir:</b> Ayarlar &gt; Servisler &gt; YouTube &gt; Çıkış yap, anahtarı siler ve Google'daki izni iptal eder. İzni <a href="https://myaccount.google.com/permissions">Google hesabının izinler sayfasından</a> da kaldırabilirsin. Yüklediğin videolar, sen YouTube'da silene kadar orada kalır.</li>
+</ul>
+<p>Google'ın geliştirici panelinde Lapse'in toplam kaç istek yaptığını görebilirim. Kliplerini göremem.</p>
+<p>Yükleme, YouTube API Hizmetleri'ni kullanır. Kullanarak <a href="https://www.youtube.com/t/terms">YouTube Hizmet Şartları</a>'nı kabul etmiş olursun. Google'a giden bilgiler için Google'ın <a href="https://policies.google.com/privacy">Gizlilik Politikası</a> geçerlidir.</p>
+<p>Lapse, Google API'lerinden aldığı bilgileri Sınırlı Kullanım şartları dahil <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Hizmetleri Kullanıcı Verileri Politikası</a>'na uygun kullanır. Bu bilgiler satılmaz, reklamda ya da yapay zekâ eğitiminde kullanılmaz.</p>
+
+<h2>Diğer paylaşma yolları</h2>
+<p>Bir klip için bunlardan birini seçmedikçe hiçbir şey gönderilmez:</p>
+<ul>
+<li><b>Discord:</b> klip, girdiğin webhook'a gider.</li>
+<li><b>Streamable:</b> klip Streamable hesabına gider. E-postan ve şifren bilgisayarında saklanır, yalnızca Streamable'a gönderilir.</li>
+<li><b>Yükle ve linki kopyala:</b> klip catbox.moe'ya ya da kendi ayarladığın yükleyiciye gider.</li>
+<li><b>Bağlantı paylaş:</b> klip, Lapse çalıştığı sürece bilgisayarından Cloudflare üzerinden oynatılır. Ayarlarda izin verdiysen Cloudflare çalışmayınca localhost.run ya da serveo.net kullanılır. Bağlantıyı bilen herkes izleyebilir.</li>
+</ul>
+<p>Bu servislerin kendi gizlilik politikaları vardır.</p>
+
+<h2>Lapse'in kendiliğinden sordukları</h2>
+<ul>
+<li><b>Güncelleme:</b> pencere açılınca GitHub'a en yeni sürümü sorar. Ayarlardan kapatabilirsin.</li>
+<li><b>Oyun simgeleri:</b> Discord'un herkese açık oyun listesini indirir, orada olmayan oyunları Lutris'e sorar. Lutris'e oyunun adı gider.</li>
+<li><b>Discord durumu:</b> sen açmadıkça kapalıdır. Açarsan oynadığın oyun Discord profilinde görünür, kapağı Steam'e ve Lutris'e sorulur.</li>
+</ul>
+<p>Her internet sitesinde olduğu gibi, bu servisler istek sırasında IP adresini görür.</p>
+
+<h2>Otomatik klipler</h2>
+<p>Lapse otomatik klipler için oyunların senin bilgisayarında sunduğu verileri okur. Bunlar hiçbir yere gönderilmez.</p>
+
+<h2>Bu site</h2>
+<p>Sitede takip ve çerez yok. Site GitHub Pages'te duruyor ve bazı dosyaları GitHub'dan yüklüyor, bu yüzden GitHub IP adresini görür. Dil seçimin tarayıcında saklanır.</p>
+
+<h2>Sorular ve değişiklikler</h2>
+<p><a href="https://github.com/canersin/Lapse/issues">GitHub</a>'da sorabilirsin; orada yazdıkların herkese açıktır. Bu sayfa değişirse yeni tarih en üstte yazar, eski hâlleri <a href="https://github.com/canersin/Lapse/commits/main/docs/gizlilik.html">sayfanın geçmişinde</a> durur.</p>
+  </main>
+  <footer>Lapse, GNU GPL v3 altında ücretsiz bir yazılımdır. · <a href="https://github.com/canersin/Lapse">Kaynak kodu</a> · <a href="https://github.com/canersin/Lapse/issues">Sorun bildir</a></footer>
+</div>
+</body>
+</html>
